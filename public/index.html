@@ -14,7 +14,7 @@
       --border: rgba(255, 255, 255, 0.22);
       --muted: #cbd5e1;
     }
-    * { box-sizing: border-box; user-select: none; }
+    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
     body {
       margin: 0; min-height: 100vh; padding: 14px;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
@@ -84,6 +84,20 @@
     .rematch-badge { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.55); }
     .rematch-badge.accepted { background: linear-gradient(135deg, #dc2626, #ff3b5c); border-color: #fff; }
     .status { font-size: 12px; color: var(--muted); min-height: 16px; }
+    .touch-pad {
+      width: min(980px, 100%); padding: 10px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      touch-action: none;
+    }
+    .touch-group { display: flex; gap: 10px; }
+    .touch-btn {
+      min-width: 82px; padding: 13px 16px; border-radius: 14px;
+      font-size: 14px; font-weight: 900; color: #fff;
+      background: rgba(255, 255, 255, 0.12); border: 1px solid var(--border);
+      touch-action: none;
+    }
+    .touch-btn.action { background: linear-gradient(135deg, #dc2626, #ff3b5c); border-color: rgba(255, 255, 255, 0.55); }
+    .touch-btn.pressed { transform: scale(0.95); box-shadow: 0 0 18px rgba(255, 59, 92, 0.65); }
     .chat-box { padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
     .chat-log { max-height: 92px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
     .chat-row { color: var(--muted); word-break: break-word; }
@@ -200,6 +214,17 @@
         </div>
         <div class="status" id="statusText">Üyelik açarak skorlarını kaydet veya hemen eşleşmeye gir.</div>
       </div>
+    </div>
+  </div>
+
+  <div class="glass touch-pad" id="touchPad" aria-label="Oyun Kontrolleri">
+    <div class="touch-group">
+      <button type="button" class="touch-btn" id="btnLeft">← Sol</button>
+      <button type="button" class="touch-btn" id="btnRight">→ Sağ</button>
+    </div>
+    <div class="touch-group">
+      <button type="button" class="touch-btn action" id="btnJump">↑ Zıpla</button>
+      <button type="button" class="touch-btn action" id="btnKick">⚽ Vur</button>
     </div>
   </div>
 
@@ -705,6 +730,30 @@
       document.getElementById('btnFreeze').onclick = () => useSkill('freeze');
       document.getElementById('btnGiant').onclick = () => useSkill('giant');
 
+      function bindHoldButton(id, keyName) {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        const press = (e) => {
+          e.preventDefault();
+          btn.setPointerCapture?.(e.pointerId);
+          keys[keyName] = true;
+          btn.classList.add('pressed');
+        };
+        const release = (e) => {
+          e.preventDefault();
+          keys[keyName] = false;
+          btn.classList.remove('pressed');
+        };
+        btn.addEventListener('pointerdown', press);
+        btn.addEventListener('pointerup', release);
+        btn.addEventListener('pointercancel', release);
+        btn.addEventListener('lostpointercapture', release);
+      }
+      bindHoldButton('btnLeft', 'left');
+      bindHoldButton('btnRight', 'right');
+      bindHoldButton('btnJump', 'jump');
+      bindHoldButton('btnKick', 'kick');
+
       if (socket) {
         socket.on('connect', () => {
           const savedAuth = localStorage.getItem('kt_v2_token');
@@ -789,7 +838,10 @@
         if (k === 'w' || e.key === 'ArrowUp') keys.jump = false;
         if (e.code === 'Space') keys.kick = false;
       });
-      window.addEventListener('blur', () => { keys.left = keys.right = keys.jump = keys.kick = false; });
+      window.addEventListener('blur', () => {
+        keys.left = keys.right = keys.jump = keys.kick = false;
+        document.querySelectorAll('.touch-btn.pressed').forEach((b) => b.classList.remove('pressed'));
+      });
 
       requestAnimationFrame(loop);
     })();
