@@ -1,922 +1,585 @@
-const express = require('express');
-const http = require('http');
-const path = require('path');
-const fs = require('fs');
-const crypto = require('crypto');
-const { Server } = require('socket.io');
+const W = 960, H = 520, GROUND = 446, GOAL_W = 84, GOAL_H = 156, GOAL_TOP = GROUND - GOAL_H;
+const BALL_R = 17, PLAYER_R = 28, POST_R = 8, FIXED_DT = 1 / 60;
 
-const app = express();
-const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const toast = document.getElementById('toast');
+const socket = typeof io === 'function' ? io() : null;
 
-app.use(express.static(path.join(__dirname, 'public')));
+const keys = { left: false, right: false, jump: false, kick: false };
+const bubbles = { p1: null, p2: null };
+const matchStats = { post: 0, superShot: 0 };
 
-const DATA_DIR = path.join(__dirname, 'data');
-const USERS_FILE = path.join(DATA_DIR, 'users.json');
-fs.mkdirSync(DATA_DIR, { recursive: true });
+let mode = 'match'; // 'match' | 'ai'
+let onlineRoom = null;
+let mySide = 'p1';
+let isReady = false;
+let rematchSent = false;
+let rematchState = { p1: false, p2: false };
+let running = false;
+let goalPauseUntil = 0;
+let goalBadgeTimer = null;
+let acc = 0;
+let lastTs = performance.now();
+let trail = [];
+let currentProfile = null;
+let lbData = { rows: [], allUsers: [], totalPlayers: 0 };
 
-const WORLD = {
-  w: 960,
-  h: 520,
-  groundY: 446,
-  goalW: 84,
-  goalH: 156,
-  ballR: 17,
-  playerR: 28,
-  tickRate: 60,
-  matchSeconds: 60
-};
-
-const GOAL_TOP = WORLD.groundY - WORLD.goalH;
-const POST_R = 8;
-const ROOM_CODE_RE = /^[A-Z0-9_-]{3,16}$/;
-
-const ADMIN_USER = process.env.ADMIN_USER || 'admin';
-const ADMIN_PASS = process.env.ADMIN_PASS || 'admin19952121';
-const ADMIN_SALT = crypto.randomBytes(16).toString('hex');
-const ADMIN_PASS_HASH = crypto.scryptSync(ADMIN_PASS, ADMIN_SALT, 64).toString('hex');
-
-const adminTokens = new Set();
-const sessionTokens = new Map(); // token -> lowerUsername
-const bannedPlayers = new Map();
-const rooms = new Map();
-const matchQueue = []; // [{ socketId, username, lowerName, ip, joinedAt }]
-
-function loadUsers() {
-  try {
-    if (!fs.existsSync(USERS_FILE)) return {};
-    const parsed = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch (_) {
-    return {};
-  }
-}
-
-let usersDb = loadUsers();
-
-function saveUsers() {
-  try {
-    fs.writeFileSync(USERS_FILE, JSON.stringify(usersDb, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Kullanıcı verisi kaydedilemedi:', err.message);
-  }
-}
-
-function normalizeCode(raw) {
-  const code = String(raw || '')
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9_-]/g, '')
-    .slice(0, 16);
-  return ROOM_CODE_RE.test(code) ? code : null;
-}
-
-function normalizeName(raw) {
-  return String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 16);
-}
-
-function getClientIp(socket) {
-  const fwd = socket.handshake.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
-  return socket.handshake.address || 'local';
-}
-
-function isPlayerBanned(name, ip) {
-  const key = normalizeName(name).toLowerCase();
-  if (key && bannedPlayers.has(key)) return bannedPlayers.get(key);
-  for (const entry of bannedPlayers.values()) {
-    if (ip && entry.ip && entry.ip !== 'local' && entry.ip === ip) return entry;
-  }
-  return null;
-}
-
-function hashPassword(password) {
-  const plain = String(password || '').trim();
-  if (!plain) return null;
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(plain, salt, 64).toString('hex');
-  return `${salt}:${hash}`;
-}
-
-function verifyPassword(password, stored) {
-  if (!stored) return false;
-  const plain = String(password || '').trim();
-  const [salt, keyHex] = String(stored).split(':');
-  if (!salt || !keyHex) return false;
-  const keyBuf = Buffer.from(keyHex, 'hex');
-  const testBuf = crypto.scryptSync(plain, salt, 64);
-  if (keyBuf.length !== testBuf.length) return false;
-  return crypto.timingSafeEqual(keyBuf, testBuf);
-}
-
-function verifyAdminCredentials(username, password) {
-  const u = String(username || '').trim().toLowerCase();
-  const p = String(password || '');
-  if (u !== ADMIN_USER.toLowerCase()) return false;
-  const storedBuf = Buffer.from(ADMIN_PASS_HASH, 'hex');
-  const testBuf = crypto.scryptSync(p, ADMIN_SALT, 64);
-  if (storedBuf.length !== testBuf.length) return false;
-  return crypto.timingSafeEqual(storedBuf, testBuf);
-}
-
-function isAdminSocket(socket) {
-  const token = socket.data?.adminToken;
-  return Boolean(token && adminTokens.has(token));
-}
-
-function getAuthenticatedUser(socket) {
-  const token = socket.data?.authToken;
-  if (!token) return null;
-  const key = sessionTokens.get(token);
-  if (!key || !usersDb[key]) return null;
-  return { key, user: usersDb[key] };
-}
-
-function buildProfilePayload(key) {
-  const u = usersDb[key];
-  if (!u) return null;
-  return {
-    username: u.username,
-    createdAt: u.createdAt,
-    stats: {
-      played: u.stats?.played || 0,
-      wins: u.stats?.wins || 0,
-      draws: u.stats?.draws || 0,
-      losses: u.stats?.losses || 0,
-      goalsFor: u.stats?.goalsFor || 0,
-      goalsAgainst: u.stats?.goalsAgainst || 0,
-      points: (u.stats?.wins || 0) * 3 + (u.stats?.draws || 0)
-    },
-    matches: Array.isArray(u.matches) ? u.matches.slice(0, 20) : []
-  };
-}
-
-function recordMatchHistoryForRoom(room) {
-  if (room.historyRecorded) return;
-  room.historyRecorded = true;
-
-  const p1Name = room.names.p1 || 'P1';
-  const p2Name = room.names.p2 || 'P2';
-  const p1Key = room.accounts?.p1;
-  const p2Key = room.accounts?.p2;
-  const [s1, s2] = room.score;
-  const nowIso = new Date().toISOString();
-
-  const entries = [
-    { key: p1Key, side: 'p1', opponent: p2Name, goalsFor: s1, goalsAgainst: s2, result: s1 > s2 ? 'win' : s1 < s2 ? 'loss' : 'draw' },
-    { key: p2Key, side: 'p2', opponent: p1Name, goalsFor: s2, goalsAgainst: s1, result: s2 > s1 ? 'win' : s2 < s1 ? 'loss' : 'draw' }
-  ];
-
-  for (const e of entries) {
-    if (!e.key || !usersDb[e.key]) continue;
-    const u = usersDb[e.key];
-    u.stats = u.stats || { played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0 };
-    u.stats.played += 1;
-    if (e.result === 'win') u.stats.wins += 1;
-    else if (e.result === 'loss') u.stats.losses += 1;
-    else u.stats.draws += 1;
-    u.stats.goalsFor += e.goalsFor;
-    u.stats.goalsAgainst += e.goalsAgainst;
-
-    u.matches = Array.isArray(u.matches) ? u.matches : [];
-    u.matches.unshift({
-      id: `${Date.now()}-${e.side}`,
-      roomCode: room.code,
-      mode: room.isMatchmaking ? 'Rastgele Eşleşme' : 'Özel/Açık Oda',
-      opponent: e.opponent,
-      score: `${e.goalsFor} - ${e.goalsAgainst}`,
-      result: e.result,
-      playedAt: nowIso
-    });
-    if (u.matches.length > 30) u.matches.length = 30;
-  }
-
-  if (p1Key || p2Key) {
-    saveUsers();
-    for (const s of io.sockets.sockets.values()) {
-      const auth = getAuthenticatedUser(s);
-      if (auth && (auth.key === p1Key || auth.key === p2Key)) {
-        s.emit('profile_data', buildProfilePayload(auth.key));
-      }
-    }
-  }
-}
-
-function removeFromQueue(socketId) {
-  const idx = matchQueue.findIndex((item) => item.socketId === socketId);
-  if (idx !== -1) matchQueue.splice(idx, 1);
-}
-
-function emitQueueStatus(socket) {
-  const pos = matchQueue.findIndex((item) => item.socketId === socket.id);
-  socket.emit('queue_status', {
-    queued: pos !== -1,
-    position: pos !== -1 ? pos + 1 : 0,
-    queueSize: matchQueue.length
-  });
-}
-
-function clampFinite(val, min, max, fallback = 0) {
-  if (!Number.isFinite(val)) return fallback;
-  return Math.max(min, Math.min(max, val));
-}
-
-function createPlayer(side) {
-  const isLeft = side === 'p1';
+function makePlayer(side) {
+  const left = side === 'p1';
   return {
     side,
-    x: isLeft ? 250 : WORLD.w - 250,
-    y: WORLD.groundY,
+    x: left ? 250 : W - 250,
+    y: GROUND,
     vx: 0, vy: 0,
-    facing: isLeft ? 1 : -1,
-    scaleY: 1, kickAnim: 0,
-    input: { left: false, right: false, jump: false, kick: false },
+    facing: left ? 1 : -1,
+    scaleY: 1,
+    kickAnim: 0,
     bars: { power: 0, freeze: 0, giant: 0 },
-    buffs: { powerArmed: false, frozenUntil: 0, giantUntil: 0 }
+    armedPower: false,
+    frozenUntil: 0,
+    giantUntil: 0
   };
 }
 
-function createBall() {
-  return {
-    x: WORLD.w / 2, y: WORLD.groundY - 170,
-    vx: 0, vy: 0, r: WORLD.ballR,
-    spin: 0, fire: false, lastTouch: null
-  };
+const state = {
+  timeLeft: 60,
+  score: [0, 0],
+  simTime: 0,
+  diff: 'medium',
+  ball: { x: W / 2, y: GROUND - 170, vx: 0, vy: 0, spin: 0, fire: false },
+  p1: makePlayer('p1'),
+  p2: makePlayer('p2')
+};
+
+function showToast(text) {
+  toast.textContent = text;
+  toast.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => toast.classList.remove('show'), 1200);
 }
 
-function createRoom(code, options = {}) {
-  return {
-    code,
-    title: String(options.title || `${code} Arena`).trim().slice(0, 28) || `${code} Arena`,
-    visibility: options.visibility === 'private' ? 'private' : 'public',
-    isMatchmaking: Boolean(options.isMatchmaking),
-    passwordHash: hashPassword(options.password),
-    matchSeconds: clampFinite(Number(options.matchSeconds), 20, 300, WORLD.matchSeconds),
-    players: {},
-    accounts: { p1: null, p2: null },
-    ready: { p1: false, p2: false },
-    rematch: { p1: false, p2: false },
-    names: { p1: 'Kurucu', p2: 'Misafir' },
-    chatHistory: [],
-    matchStarted: false,
-    matchOver: false,
-    historyRecorded: false,
-    goalFreezeUntil: 0,
-    ball: createBall(),
-    score: [0, 0],
-    timeLeft: clampFinite(Number(options.matchSeconds), 20, 300, WORLD.matchSeconds),
-    lastTick: Date.now()
-  };
+function setOverheadBubble(side, text) {
+  const clean = String(text || '').trim().slice(0, 26);
+  if (!clean) return;
+  const target = side === 'p2' ? 'p2' : 'p1';
+  bubbles[target] = { text: clean, expiresAt: performance.now() + 2000 };
+}
+window.setOverheadBubble = setOverheadBubble;
+
+function updateRematchUI() {
+  document.getElementById('rematchSummary').textContent =
+    `Özet — 🧱 Direk: ${matchStats.post} • 🔥 Süper Şut: ${matchStats.superShot}`;
+  const p1Name = document.getElementById('p1Name').textContent || 'P1';
+  const p2Name = document.getElementById('p2Name').textContent || 'P2';
+  const b1 = document.getElementById('rematchP1');
+  const b2 = document.getElementById('rematchP2');
+  b1.textContent = `${p1Name}: ${rematchState.p1 ? '✅ Kabul Edildi' : '⏳ Bekleniyor'}`;
+  b2.textContent = `${p2Name}: ${rematchState.p2 ? '✅ Kabul Edildi' : '⏳ Bekleniyor'}`;
+  b1.classList.toggle('accepted', Boolean(rematchState.p1));
+  b2.classList.toggle('accepted', Boolean(rematchState.p2));
 }
 
-function getPublicRoomsList() {
-  const list = [];
-  for (const room of rooms.values()) {
-    if (room.visibility !== 'public') continue;
-    const players = ['p1', 'p2']
-      .filter((side) => room.players[side])
-      .map((side) => ({ side, name: room.names[side] }));
-    list.push({
-      code: room.code,
-      title: room.title,
-      host: room.names.p1 || players[0]?.name || 'Kurucu',
-      players,
-      count: players.length,
-      maxPlayers: 2,
-      locked: Boolean(room.passwordHash),
-      matchStarted: room.matchStarted
-    });
+function bumpStat(type) {
+  if (type === 'post') {
+    matchStats.post += 1;
+    document.getElementById('statPost').textContent = String(matchStats.post);
+    const el = document.getElementById('badgePost');
+    el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
+  } else if (type === 'super') {
+    matchStats.superShot += 1;
+    document.getElementById('statSuper').textContent = String(matchStats.superShot);
+    const el = document.getElementById('badgeSuper');
+    el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
   }
-  return list;
+  updateRematchUI();
 }
 
-function getAdminSnapshot() {
-  const roomList = [];
-  for (const room of rooms.values()) {
-    const players = ['p1', 'p2']
-      .filter((side) => room.players[side])
-      .map((side) => ({
-        side,
-        id: room.players[side].id,
-        name: room.names[side],
-        ip: room.players[side].ip || 'local'
-      }));
-    roomList.push({
-      code: room.code,
-      title: room.title,
-      visibility: room.visibility,
-      locked: Boolean(room.passwordHash),
-      matchStarted: room.matchStarted,
-      matchSeconds: room.matchSeconds,
-      score: room.score,
-      players
-    });
+function resetStats() {
+  matchStats.post = 0;
+  matchStats.superShot = 0;
+  document.getElementById('statPost').textContent = '0';
+  document.getElementById('statSuper').textContent = '0';
+  updateRematchUI();
+}
+
+function triggerGoalHud(scorerSide) {
+  const box = document.getElementById('scoreBox');
+  const badge = document.getElementById('goalBadge');
+  const side = scorerSide === 'p2' ? 'p2' : 'p1';
+  const name = side === 'p1' ? document.getElementById('p1Name').textContent : document.getElementById('p2Name').textContent;
+  badge.textContent = `⚽ GOL: ${name} (${side.toUpperCase()})`;
+  badge.classList.add('show');
+  box.classList.remove('goal-flash'); void box.offsetWidth; box.classList.add('goal-flash');
+  clearTimeout(goalBadgeTimer);
+  goalBadgeTimer = setTimeout(() => { badge.classList.remove('show'); box.classList.remove('goal-flash'); }, 1800);
+}
+
+function resetPositions() {
+  state.p1.x = 250; state.p1.y = GROUND; state.p1.vx = 0; state.p1.vy = 0; state.p1.facing = 1; state.p1.armedPower = false;
+  state.p2.x = W - 250; state.p2.y = GROUND; state.p2.vx = 0; state.p2.vy = 0; state.p2.facing = -1; state.p2.armedPower = false;
+  state.ball = { x: W / 2, y: GROUND - 170, vx: 0, vy: 0, spin: 0, fire: false };
+  trail = [];
+}
+
+function startAiMatch() {
+  if (onlineRoom && socket) socket.emit('leave_room');
+  mode = 'ai';
+  mySide = 'p1';
+  state.diff = document.getElementById('diff').value || 'medium';
+  state.timeLeft = Number(document.getElementById('duration').value) || 60;
+  state.score = [0, 0];
+  state.p1 = makePlayer('p1');
+  state.p2 = makePlayer('p2');
+  rematchState = { p1: false, p2: false };
+  resetStats();
+  resetPositions();
+  running = true;
+  document.getElementById('p1Name').textContent = currentProfile?.username || 'Sen';
+  document.getElementById('p2Name').textContent = 'AI Rakip';
+  document.getElementById('rematchBox').classList.remove('show');
+  overlay.classList.add('hidden');
+  showToast('BAŞLA!');
+}
+
+function useSkill(name) {
+  if (!running) return;
+  const p = state[mySide] || state.p1;
+  if (name === 'power' && p.bars.power >= 100) { p.bars.power = 0; p.armedPower = true; showToast('🔥 SÜPER ŞUT KURULDU'); }
+  else if (name === 'freeze' && p.bars.freeze >= 100) { p.bars.freeze = 0; state.p2.frozenUntil = state.simTime + 3.2; showToast('❄️ RAKİP DONDURULDU'); }
+  else if (name === 'giant' && p.bars.giant >= 100) { p.bars.giant = 0; p.giantUntil = state.simTime + 6.0; showToast('📏 DEV MOD'); }
+}
+
+function aiDecision(p2, ball, now) {
+  if (now < p2.frozenUntil) return { move: 0, jump: false, kick: false };
+  const cfg = {
+    easy: { speed: 235, jumpRange: 85, kickRange: 62 },
+    medium: { speed: 315, jumpRange: 118, kickRange: 74 },
+    hard: { speed: 385, jumpRange: 150, kickRange: 84 }
+  }[state.diff] || { speed: 315, jumpRange: 118, kickRange: 74 };
+  const targetX = ball.x > W * 0.52 ? ball.x + 16 : W - 135;
+  const move = p2.x < targetX - 12 ? 1 : p2.x > targetX + 12 ? -1 : 0;
+  const dist = Math.hypot(ball.x - p2.x, ball.y - (p2.y - 46));
+  const jump = dist < cfg.jumpRange && ball.y < GROUND - 55 && p2.y >= GROUND - 1;
+  const kick = dist < cfg.kickRange;
+  if (p2.bars.power >= 100 && kick) { p2.bars.power = 0; p2.armedPower = true; }
+  return { move, jump, kick, speed: cfg.speed };
+}
+
+function stepPlayer(p, ctrl, now) {
+  const frozen = now < p.frozenUntil;
+  const giant = now < p.giantUntil;
+  p.scaleY += ((giant ? 1.52 : 1) - p.scaleY) * 0.22;
+  p.bars.power = Math.min(100, p.bars.power + FIXED_DT * 10);
+  p.bars.freeze = Math.min(100, p.bars.freeze + FIXED_DT * 7.2);
+  p.bars.giant = Math.min(100, p.bars.giant + FIXED_DT * 8);
+  p.kickAnim = Math.max(0, p.kickAnim - FIXED_DT * 5.2);
+
+  if (now >= goalPauseUntil && !frozen) {
+    p.vx = ctrl.move * (ctrl.speed || 355);
+    if (ctrl.move !== 0) p.facing = ctrl.move;
+    if (ctrl.jump && p.y >= GROUND - 0.5) p.vy = -615;
+    if (ctrl.kick) p.kickAnim = Math.max(p.kickAnim, 0.85);
+  } else {
+    p.vx *= 0.8;
   }
-  return {
-    rooms: roomList,
-    queueSize: matchQueue.length,
-    bans: Array.from(bannedPlayers.entries()).map(([key, v]) => ({
-      key,
-      name: v.name,
-      reason: v.reason || 'Kural ihlali',
-      ip: v.ip || 'local',
-      bannedAt: v.bannedAt
-    }))
-  };
+  p.vy += 1480 * FIXED_DT;
+  p.x = Math.max(PLAYER_R + 10, Math.min(W - PLAYER_R - 10, p.x + p.vx * FIXED_DT));
+  p.y += p.vy * FIXED_DT;
+  if (p.y > GROUND) { p.y = GROUND; p.vy = 0; }
 }
 
-function emitRoomsList(target = io) {
-  target.emit('rooms_list', getPublicRoomsList());
+function collideBallWithPlayer(p, kicking) {
+  const b = state.ball;
+  const headY = p.y - PLAYER_R * (0.95 + (p.scaleY - 1) * 0.65);
+  const dx = b.x - p.x, dy = b.y - headY, dist = Math.hypot(dx, dy);
+  const minD = BALL_R + PLAYER_R + (p.scaleY - 1) * 12;
+  if (dist >= minD || dist < 0.001) return;
+  const nx = dx / dist, ny = dy / dist;
+  b.x = p.x + nx * minD; b.y = headY + ny * minD;
+  const isSuper = p.armedPower && kicking;
+  const mult = isSuper ? 1.9 : kicking ? 1.45 : 1.05;
+  const speed = Math.max(420, Math.hypot(p.vx, p.vy) * 1.15 + (kicking ? 320 : 120));
+  b.vx = nx * speed * mult + p.vx * 0.3;
+  b.vy = Math.min(-210, ny * speed * mult * 0.92 + p.vy * 0.25);
+  b.fire = isSuper;
+  if (isSuper) { p.armedPower = false; p.kickAnim = 1; bumpStat('super'); showToast('🔥 SÜPER ŞUT!'); }
 }
 
-function emitAdminSnapshot(target = null) {
-  const snap = getAdminSnapshot();
-  if (target) { target.emit('admin_snapshot', snap); return; }
-  for (const s of io.sockets.sockets.values()) {
-    if (isAdminSocket(s)) s.emit('admin_snapshot', snap);
-  }
-}
+function stepPhysics() {
+  state.simTime += FIXED_DT;
+  const now = state.simTime;
 
-function resetPositions(room) {
-  if (room.players.p1) {
-    const p1 = room.players.p1.state;
-    p1.x = 250; p1.y = WORLD.groundY; p1.vx = 0; p1.vy = 0; p1.facing = 1; p1.buffs.powerArmed = false;
-  }
-  if (room.players.p2) {
-    const p2 = room.players.p2.state;
-    p2.x = WORLD.w - 250; p2.y = WORLD.groundY; p2.vx = 0; p2.vy = 0; p2.facing = -1; p2.buffs.powerArmed = false;
-  }
-  room.ball = createBall();
-}
-
-function broadcastRoom(room) {
-  const slots = ['p1', 'p2']
-    .filter((side) => room.players[side])
-    .map((side) => ({ side, name: room.names[side], ready: Boolean(room.ready[side]) }));
-
-  io.to(room.code).emit('room_state', {
-    code: room.code,
-    title: room.title,
-    visibility: room.visibility,
-    locked: Boolean(room.passwordHash),
-    matchSeconds: room.matchSeconds,
-    players: slots,
-    ready: { ...room.ready },
-    rematch: { ...room.rematch },
-    matchStarted: room.matchStarted,
-    matchOver: room.matchOver,
-    score: room.score,
-    timeLeft: Math.ceil(room.timeLeft)
-  });
-}
-
-function removePlayerFromRoom(room, side, reasonText, eventName = 'room_kicked') {
-  const entry = room.players[side];
-  if (!entry) return;
-  const targetSocket = io.sockets.sockets.get(entry.id);
-  delete room.players[side];
-  room.accounts[side] = null;
-  room.ready[side] = false;
-  room.rematch[side] = false;
-  room.matchStarted = false;
-  room.matchOver = false;
-  resetPositions(room);
-
-  if (targetSocket) {
-    targetSocket.leave(room.code);
-    targetSocket.data.code = null;
-    targetSocket.data.side = null;
-    targetSocket.emit(eventName, { code: room.code, message: reasonText });
-  }
-}
-
-function tryPairMatchmaking() {
-  while (matchQueue.length >= 2) {
-    const a = matchQueue.shift();
-    const b = matchQueue.shift();
-    const sockA = io.sockets.sockets.get(a.socketId);
-    const sockB = io.sockets.sockets.get(b.socketId);
-    if (!sockA && !sockB) continue;
-    if (!sockA) { matchQueue.unshift(b); continue; }
-    if (!sockB) { matchQueue.unshift(a); continue; }
-
-    const code = `EQ-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-    const room = createRoom(code, { title: 'Rastgele Eşleşme', visibility: 'private', isMatchmaking: true });
-    rooms.set(code, room);
-
-    const authA = getAuthenticatedUser(sockA);
-    const authB = getAuthenticatedUser(sockB);
-
-    room.names.p1 = a.username;
-    room.names.p2 = b.username;
-    room.accounts.p1 = authA ? authA.key : null;
-    room.accounts.p2 = authB ? authB.key : null;
-    room.players.p1 = { id: sockA.id, ip: a.ip, state: createPlayer('p1') };
-    room.players.p2 = { id: sockB.id, ip: b.ip, state: createPlayer('p2') };
-
-    sockA.join(code); sockB.join(code);
-    sockA.data.code = code; sockA.data.side = 'p1';
-    sockB.data.code = code; sockB.data.side = 'p2';
-
-    sockA.emit('room_joined', { code, title: room.title, side: 'p1', locked: false, isMatchmaking: true, chatHistory: [], world: WORLD });
-    sockB.emit('room_joined', { code, title: room.title, side: 'p2', locked: false, isMatchmaking: true, chatHistory: [], world: WORLD });
-    sockA.emit('queue_status', { queued: false, matched: true, code, opponent: b.username });
-    sockB.emit('queue_status', { queued: false, matched: true, code, opponent: a.username });
-
-    broadcastRoom(room);
-    emitAdminSnapshot();
-  }
-}
-
-function stepPhysics(room, dt, now) {
-  const p1 = room.players.p1?.state;
-  const p2 = room.players.p2?.state;
-  if (!p1 || !p2) return;
-
-  if (!room.matchOver) {
-    room.timeLeft = Math.max(0, room.timeLeft - dt);
-    if (room.timeLeft <= 0) {
-      room.matchOver = true;
-      room.matchStarted = false;
-      room.rematch = { p1: false, p2: false };
-      recordMatchHistoryForRoom(room);
-      io.to(room.code).emit('match_over', { score: room.score, rematch: { ...room.rematch } });
-      broadcastRoom(room);
-      emitRoomsList();
-      emitAdminSnapshot();
-      return;
+  if (mode === 'ai' && running) {
+    state.timeLeft = Math.max(0, state.timeLeft - FIXED_DT);
+    if (state.timeLeft <= 0) {
+      running = false;
+      const [a, b] = state.score;
+      document.getElementById('rematchText').textContent =
+        a === b ? `Berabere (${a}-${b})` : a > b ? `Kazandın! (${a}-${b})` : `AI Kazandı (${a}-${b})`;
+      updateRematchUI();
+      document.getElementById('rematchBox').classList.add('show');
+      overlay.classList.remove('hidden');
     }
   }
 
-  const inGoalPause = now < room.goalFreezeUntil;
+  const p1Ctrl = { move: (keys.right ? 1 : 0) - (keys.left ? 1 : 0), jump: keys.jump, kick: keys.kick, speed: 355 };
+  const p2Ctrl = mode === 'ai' ? aiDecision(state.p2, state.ball, now) : { move: 0, jump: false, kick: false, speed: 355 };
+  stepPlayer(state.p1, p1Ctrl, now);
+  stepPlayer(state.p2, p2Ctrl, now);
 
-  for (const [side, p] of [['p1', p1], ['p2', p2]]) {
-    const isFrozen = now < p.buffs.frozenUntil;
-    const isGiant = now < p.buffs.giantUntil;
-    p.scaleY += ((isGiant ? 1.56 : 1) - p.scaleY) * Math.min(1, dt * 12);
-    p.bars.power = Math.min(100, p.bars.power + dt * 9.5);
-    p.bars.freeze = Math.min(100, p.bars.freeze + dt * 6.8);
-    p.bars.giant = Math.min(100, p.bars.giant + dt * 7.5);
-    p.kickAnim = Math.max(0, p.kickAnim - dt * 5);
+  if (now < goalPauseUntil) return;
 
-    if (!inGoalPause && !isFrozen) {
-      const moveDir = (p.input.right ? 1 : 0) - (p.input.left ? 1 : 0);
-      p.vx = moveDir * 350;
-      if (moveDir !== 0) p.facing = moveDir;
-      if (p.input.jump && p.y >= WORLD.groundY - 0.5) p.vy = -610;
-      if (p.input.kick) p.kickAnim = Math.max(p.kickAnim, 0.85);
-    } else p.vx *= 0.82;
+  const b = state.ball;
+  b.vy += 980 * FIXED_DT; b.vx *= 0.994; b.x += b.vx * FIXED_DT; b.y += b.vy * FIXED_DT; b.spin += b.vx * FIXED_DT * 0.04;
+  if (b.y - BALL_R < 10) { b.y = 10 + BALL_R; b.vy = Math.abs(b.vy) * 0.78; }
+  if (b.y + BALL_R > GROUND) { b.y = GROUND - BALL_R; b.vy = -Math.abs(b.vy) * 0.72; b.vx *= 0.88; }
+  if (b.x - BALL_R < 8) { b.x = 8 + BALL_R; b.vx = Math.abs(b.vx) * 0.6; }
+  if (b.x + BALL_R > W - 8) { b.x = W - 8 - BALL_R; b.vx = -Math.abs(b.vx) * 0.6; }
 
-    p.vy += 1480 * dt;
-    p.x = clampFinite(p.x + p.vx * dt, WORLD.playerR + 8, WORLD.w - WORLD.playerR - 8, side === 'p1' ? 250 : WORLD.w - 250);
-    p.y += p.vy * dt;
-    if (p.y > WORLD.groundY) { p.y = WORLD.groundY; p.vy = 0; }
-  }
-
-  const dxP = p2.x - p1.x;
-  const minSep = WORLD.playerR * 1.9;
-  if (Math.abs(dxP) < minSep && Math.abs(p2.y - p1.y) < 58) {
-    const push = (minSep - Math.abs(dxP)) * 0.5 * (dxP >= 0 ? 1 : -1);
-    p1.x -= push; p2.x += push;
-  }
-
-  if (inGoalPause) return;
-
-  const b = room.ball;
-  b.vy += 980 * dt; b.vx *= 0.994; b.x += b.vx * dt; b.y += b.vy * dt; b.spin += b.vx * dt * 0.04;
-
-  if (b.y - b.r < 12) { b.y = 12 + b.r; b.vy = Math.abs(b.vy) * 0.78; }
-  if (b.y + b.r > WORLD.groundY) {
-    b.y = WORLD.groundY - b.r; b.vy = -Math.abs(b.vy) * 0.72; b.vx *= 0.88;
-    if (Math.abs(b.vy) < 60) b.vy = 0;
-  }
-
-  let hitCrossbarThisTick = false;
-  for (const post of [{ x: WORLD.goalW, y: GOAL_TOP }, { x: WORLD.w - WORLD.goalW, y: GOAL_TOP }]) {
-    const dx = b.x - post.x, dy = b.y - post.y, dist = Math.hypot(dx, dy), minDist = b.r + POST_R;
-    if (dist < minDist && dist > 0.0001) {
+  let postHit = false;
+  for (const post of [{ x: GOAL_W, y: GOAL_TOP }, { x: W - GOAL_W, y: GOAL_TOP }]) {
+    const dx = b.x - post.x, dy = b.y - post.y, dist = Math.hypot(dx, dy), minD = BALL_R + POST_R;
+    if (dist < minD && dist > 0.001) {
       const nx = dx / dist, ny = dy / dist;
-      b.x = post.x + nx * (minDist + 3);
-      b.y = post.y + ny * (minDist + 3);
+      b.x = post.x + nx * (minD + 2); b.y = post.y + ny * (minD + 2);
       const dot = b.vx * nx + b.vy * ny;
-      if (dot < 0) {
-        b.vx = (b.vx - 2 * dot * nx) * 0.86;
-        b.vy = (b.vy - 2 * dot * ny) * 0.86;
-        b.fire = false;
-        hitCrossbarThisTick = true;
-        io.to(room.code).emit('sfx', { type: 'crossbar', x: post.x, y: post.y });
-      }
+      if (dot < 0) { b.vx = (b.vx - 2 * dot * nx) * 0.86; b.vy = (b.vy - 2 * dot * ny) * 0.86; b.fire = false; postHit = true; bumpStat('post'); }
     }
   }
 
-  if (b.x - b.r < 8) { b.x = 8 + b.r; b.vx = Math.abs(b.vx) * 0.55; }
-  if (b.x + b.r > WORLD.w - 8) { b.x = WORLD.w - 8 - b.r; b.vx = -Math.abs(b.vx) * 0.55; }
+  collideBallWithPlayer(state.p1, keys.kick || state.p1.kickAnim > 0.15);
+  collideBallWithPlayer(state.p2, p2Ctrl.kick || state.p2.kickAnim > 0.15);
 
-  for (const [side, p] of [['p1', p1], ['p2', p2]]) {
-    if (now < p.buffs.frozenUntil) continue;
-    const headCenterY = p.y - WORLD.playerR * (0.95 + (p.scaleY - 1) * 0.65);
-    const reachBonus = (p.scaleY - 1) * 14;
-    const dir = p.facing || (side === 'p1' ? 1 : -1);
-    const kickReach = 34 + (p.kickAnim > 0.15 ? 24 : 0);
-    const footX = p.x + dir * kickReach;
-    const footY = WORLD.groundY - 12 - (p.kickAnim > 0.15 ? 10 : 0);
-
-    let hit = false, nx = 0, ny = 0;
-    const dxH = b.x - p.x, dyH = b.y - headCenterY, distH = Math.hypot(dxH, dyH), hitRH = b.r + WORLD.playerR + reachBonus;
-    if (distH < hitRH && distH > 0.001) {
-      nx = dxH / distH; ny = dyH / distH; b.x = p.x + nx * hitRH; b.y = headCenterY + ny * hitRH; hit = true;
-    }
-
-    const dxF = b.x - footX, dyF = b.y - footY, distF = Math.hypot(dxF, dyF), hitRF = b.r + 18;
-    if (!hit && (p.input.kick || p.kickAnim > 0.15) && distF < hitRF && distF > 0.001) {
-      nx = (dxF / distF) * 0.75 + dir * 0.25; ny = (dyF / distF) * 0.75 - 0.25;
-      const len = Math.hypot(nx, ny) || 1; nx /= len; ny /= len;
-      b.x = footX + nx * hitRF; b.y = footY + ny * hitRF; hit = true;
-    }
-
-    if (hit) {
-      const isKick = Boolean(p.input.kick || p.kickAnim > 0.15);
-      const isSuper = p.buffs.powerArmed && isKick;
-      const mult = isSuper ? 1.92 : isKick ? 1.48 : 1.05;
-      const speed = Math.max(430, Math.hypot(p.vx, p.vy) * 1.15 + (isKick ? 340 : 120));
-      b.vx = nx * speed * mult + p.vx * 0.35; b.vy = Math.min(-210, ny * speed * mult * 0.94 + p.vy * 0.25);
-      if (isSuper) { b.fire = true; p.buffs.powerArmed = false; p.kickAnim = 1; io.to(room.code).emit('sfx', { type: 'super_shot', by: side, x: b.x, y: b.y }); }
-      else { b.fire = false; if (isKick) p.kickAnim = Math.max(p.kickAnim, 0.85); io.to(room.code).emit('sfx', { type: 'kick', by: side, x: b.x, y: b.y }); }
-      b.lastTouch = side;
-    }
+  const inGoalHeight = b.y > GOAL_TOP + BALL_R * 0.75;
+  const leftGoal = b.x + BALL_R < GOAL_W - POST_R;
+  const rightGoal = b.x - BALL_R > W - GOAL_W + POST_R;
+  if (!postHit && running && inGoalHeight && (leftGoal || rightGoal)) {
+    const scorerSide = leftGoal ? 'p2' : 'p1';
+    const idx = scorerSide === 'p1' ? 0 : 1;
+    state.score[idx] += 1;
+    goalPauseUntil = now + 1.5;
+    triggerGoalHud(scorerSide);
+    showToast(scorerSide === 'p1' ? 'GOL! ⚽' : 'RAKİP GOLÜ');
+    if (mode === 'match' && socket && mySide === scorerSide) socket.emit('report_goal', { scorer: scorerSide });
+    setTimeout(() => resetPositions(), 1450);
   }
 
-  const belowCrossbar = b.y > GOAL_TOP + b.r * 0.75;
-  const crossedLeftLine = b.x + b.r < WORLD.goalW - POST_R;
-  const crossedRightLine = b.x - b.r > WORLD.w - WORLD.goalW + POST_R;
+  trail.push({ x: b.x, y: b.y, fire: b.fire });
+  if (trail.length > 16) trail.shift();
+}
 
-  if (!hitCrossbarThisTick && belowCrossbar && (crossedLeftLine || crossedRightLine)) {
-    const scorer = crossedLeftLine ? 'p2' : 'p1';
-    room.score[scorer === 'p1' ? 0 : 1] += 1;
-    room.goalFreezeUntil = now + 1800;
-    io.to(room.code).emit('goal', { scorer, score: room.score });
-    setTimeout(() => {
-      if (!rooms.has(room.code)) return;
-      resetPositions(room);
-      broadcastRoom(room);
-    }, 1700);
+function syncHud() {
+  document.getElementById('s1').textContent = state.score[0];
+  document.getElementById('s2').textContent = state.score[1];
+  document.getElementById('clock').textContent = `${Math.ceil(state.timeLeft)}s`;
+  const mine = state[mySide] || state.p1;
+  const setBar = (idB, idP, idBtn, v) => {
+    const pct = Math.floor(v || 0);
+    document.getElementById(idB).style.width = `${pct}%`;
+    document.getElementById(idP).textContent = `${pct}%`;
+    document.getElementById(idBtn).classList.toggle('ready', pct >= 100);
+  };
+  setBar('barPower', 'pctPower', 'btnPower', mine.bars.power);
+  setBar('barFreeze', 'pctFreeze', 'btnFreeze', mine.bars.freeze);
+  setBar('barGiant', 'pctGiant', 'btnGiant', mine.bars.giant);
+}
+
+function drawGoal(x, isLeft) {
+  ctx.save();
+  ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(x, GROUND); ctx.lineTo(x, GOAL_TOP); ctx.lineTo(isLeft ? 8 : W - 8, GOAL_TOP); ctx.stroke();
+  ctx.restore();
+}
+
+function drawPlayer(p, color, now) {
+  const headY = p.y - PLAYER_R * (0.95 + (p.scaleY - 1) * 0.65);
+  ctx.save();
+  ctx.translate(p.x, headY); ctx.scale(p.facing, p.scaleY);
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0, 0, PLAYER_R, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = p.armedPower ? '#fb923c' : '#ffffff'; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(10, -4, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(11.5, -4, 2.3, 0, Math.PI * 2); ctx.fill();
+  if (now < p.frozenUntil) { ctx.fillStyle = 'rgba(125, 211, 252, 0.45)'; ctx.fillRect(-32, -32, 64, 64); }
+  ctx.restore();
+
+  const b = bubbles[p.side];
+  if (b && performance.now() < b.expiresAt) {
+    ctx.save();
+    ctx.font = '800 13px system-ui, sans-serif';
+    const bw = ctx.measureText(b.text).width + 22;
+    ctx.fillStyle = p.side === 'p1' ? 'rgba(220, 38, 38, 0.94)' : 'rgba(2, 132, 199, 0.94)';
+    ctx.beginPath(); ctx.roundRect(p.x - bw / 2, headY - PLAYER_R - 36, bw, 26, 10); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(b.text, p.x, headY - PLAYER_R - 23);
+    ctx.restore();
   }
 }
 
-io.on('connection', (socket) => {
-  const ip = getClientIp(socket);
-  socket.data = { code: null, side: null, authToken: null, adminToken: null, isAdmin: false };
-  socket.emit('rooms_list', getPublicRoomsList());
-  emitQueueStatus(socket);
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  const sky = ctx.createLinearGradient(0, 0, 0, GROUND);
+  sky.addColorStop(0, '#0f172a'); sky.addColorStop(1, '#1e293b');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, GROUND);
+  ctx.fillStyle = '#15803d'; ctx.fillRect(0, GROUND, W, H - GROUND);
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(0, GROUND); ctx.lineTo(W, GROUND); ctx.stroke();
+  drawGoal(GOAL_W, true); drawGoal(W - GOAL_W, false);
 
-  // Kayıt / Giriş / Profil
-  socket.on('auth_register', (payload = {}) => {
-    const username = normalizeName(payload.username);
-    const password = String(payload.password || '');
-    if (username.length < 2) { socket.emit('auth_result', { ok: false, message: 'Kullanıcı adı en az 2 karakter olmalı.' }); return; }
-    if (password.length < 4) { socket.emit('auth_result', { ok: false, message: 'Şifre en az 4 karakter olmalı.' }); return; }
-    const key = username.toLowerCase();
-    if (usersDb[key]) { socket.emit('auth_result', { ok: false, message: 'Bu kullanıcı adı zaten kayıtlı.' }); return; }
-
-    usersDb[key] = {
-      username,
-      passwordHash: hashPassword(password),
-      createdAt: new Date().toISOString(),
-      stats: { played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0 },
-      matches: []
-    };
-    saveUsers();
-
-    const token = crypto.randomBytes(24).toString('hex');
-    sessionTokens.set(token, key);
-    socket.data.authToken = token;
-    socket.emit('auth_result', { ok: true, token, message: 'Kayıt tamamlandı ve giriş yapıldı.', profile: buildProfilePayload(key) });
-  });
-
-  socket.on('auth_login', (payload = {}) => {
-    const username = normalizeName(payload.username);
-    const password = String(payload.password || '');
-    const key = username.toLowerCase();
-    const u = usersDb[key];
-    if (!u || !verifyPassword(password, u.passwordHash)) {
-      socket.emit('auth_result', { ok: false, message: 'Kullanıcı adı veya şifre hatalı.' });
-      return;
-    }
-    const token = crypto.randomBytes(24).toString('hex');
-    sessionTokens.set(token, key);
-    socket.data.authToken = token;
-    socket.emit('auth_result', { ok: true, token, message: 'Giriş başarılı.', profile: buildProfilePayload(key) });
-  });
-
-  socket.on('auth_resume', (payload = {}) => {
-    const token = String(payload.token || '');
-    const key = sessionTokens.get(token);
-    if (!key || !usersDb[key]) { socket.emit('auth_result', { ok: false, silent: true }); return; }
-    socket.data.authToken = token;
-    socket.emit('auth_result', { ok: true, token, silent: true, profile: buildProfilePayload(key) });
-  });
-
-  socket.on('auth_logout', () => {
-    const token = socket.data.authToken;
-    if (token) sessionTokens.delete(token);
-    socket.data.authToken = null;
-    socket.emit('auth_result', { ok: false, message: 'Çıkış yapıldı.' });
-  });
-
-  socket.on('get_profile', () => {
-    const auth = getAuthenticatedUser(socket);
-    if (!auth) { socket.emit('profile_data', null); return; }
-    socket.emit('profile_data', buildProfilePayload(auth.key));
-  });
-
-  // Rastgele Online Eşleşme
-  socket.on('queue_join', (payload = {}) => {
-    const auth = getAuthenticatedUser(socket);
-    const playerName = auth ? auth.user.username : (normalizeName(payload.name) || 'Oyuncu');
-    const ban = isPlayerBanned(playerName, ip);
-    if (ban) { socket.emit('room_error', { message: `Engellendin: ${ban.reason}` }); return; }
-    if (socket.data.code) { socket.emit('room_error', { message: 'Önce mevcut odadan ayrıl.' }); return; }
-
-    removeFromQueue(socket.id);
-    matchQueue.push({ socketId: socket.id, username: playerName, lowerName: playerName.toLowerCase(), ip, joinedAt: Date.now() });
-    emitQueueStatus(socket);
-    emitAdminSnapshot();
-    tryPairMatchmaking();
-  });
-
-  socket.on('queue_leave', () => {
-    removeFromQueue(socket.id);
-    emitQueueStatus(socket);
-    emitAdminSnapshot();
-  });
-
-  // Admin
-  socket.on('admin_login', (payload = {}) => {
-    if (!verifyAdminCredentials(payload.username, payload.password)) {
-      socket.emit('admin_auth', { ok: false, message: 'Admin kullanıcı adı veya şifre hatalı.' });
-      return;
-    }
-    const token = crypto.randomBytes(24).toString('hex');
-    adminTokens.add(token);
-    socket.data.adminToken = token; socket.data.isAdmin = true;
-    socket.emit('admin_auth', { ok: true, username: ADMIN_USER, token, message: 'Admin oturumu açıldı.' });
-    emitAdminSnapshot(socket);
-  });
-
-  socket.on('admin_logout', () => {
-    const token = socket.data?.adminToken;
-    if (token) adminTokens.delete(token);
-    socket.data.adminToken = null; socket.data.isAdmin = false;
-    socket.emit('admin_auth', { ok: false, message: 'Admin çıkışı yapıldı.' });
-  });
-
-  socket.on('admin_get_snapshot', () => { if (isAdminSocket(socket)) emitAdminSnapshot(socket); });
-
-  socket.on('admin_update_room', (payload = {}) => {
-    if (!isAdminSocket(socket)) { socket.emit('admin_error', { message: 'Yetkisiz işlem.' }); return; }
-    const code = normalizeCode(payload.code);
-    const room = rooms.get(code);
-    if (!room) { socket.emit('admin_error', { message: 'Oda bulunamadı.' }); return; }
-    if (typeof payload.title === 'string' && payload.title.trim()) room.title = payload.title.trim().slice(0, 28);
-    if (payload.visibility === 'public' || payload.visibility === 'private') room.visibility = payload.visibility;
-    if (typeof payload.password === 'string') room.passwordHash = payload.password.trim() ? hashPassword(payload.password.trim()) : null;
-    if (payload.matchSeconds !== undefined) {
-      const sec = clampFinite(Number(payload.matchSeconds), 20, 300, room.matchSeconds);
-      room.matchSeconds = sec; if (!room.matchStarted) room.timeLeft = sec;
-    }
-    if (payload.resetScore) { room.score = [0, 0]; room.historyRecorded = false; resetPositions(room); }
-    broadcastRoom(room); emitRoomsList(); emitAdminSnapshot();
-    socket.emit('admin_notice', { message: `${code} odası güncellendi.` });
-  });
-
-  socket.on('admin_delete_room', (payload = {}) => {
-    if (!isAdminSocket(socket)) { socket.emit('admin_error', { message: 'Yetkisiz işlem.' }); return; }
-    const code = normalizeCode(typeof payload === 'string' ? payload : payload.code);
-    const room = rooms.get(code);
-    if (!room) { socket.emit('admin_error', { message: 'Oda bulunamadı.' }); return; }
-    const socketsInRoom = io.sockets.adapter.rooms.get(code);
-    if (socketsInRoom) {
-      for (const socketId of socketsInRoom) {
-        const member = io.sockets.sockets.get(socketId);
-        if (!member) continue;
-        member.leave(code); member.data.code = null; member.data.side = null;
-        member.emit('room_closed', { code, message: 'Oda admin tarafından silindi.' });
-      }
-    }
-    rooms.delete(code); emitRoomsList(); emitAdminSnapshot();
-    socket.emit('admin_notice', { message: `${code} odası silindi.` });
-  });
-
-  socket.on('admin_kick_player', (payload = {}) => {
-    if (!isAdminSocket(socket)) { socket.emit('admin_error', { message: 'Yetkisiz işlem.' }); return; }
-    const code = normalizeCode(payload.code);
-    const side = payload.side === 'p2' ? 'p2' : 'p1';
-    const room = rooms.get(code);
-    if (!room || !room.players[side]) { socket.emit('admin_error', { message: 'Oyuncu bulunamadı.' }); return; }
-    removePlayerFromRoom(room, side, 'Admin tarafından oyundan atıldın.', 'room_kicked');
-    if (Object.keys(room.players).length === 0) rooms.delete(code);
-    else broadcastRoom(room);
-    emitRoomsList(); emitAdminSnapshot();
-    socket.emit('admin_notice', { message: `${code} odasından ${side.toUpperCase()} atıldı.` });
-  });
-
-  socket.on('admin_ban_player', (payload = {}) => {
-    if (!isAdminSocket(socket)) { socket.emit('admin_error', { message: 'Yetkisiz işlem.' }); return; }
-    const rawName = normalizeName(payload.name);
-    if (!rawName) { socket.emit('admin_error', { message: 'Engellenecek oyuncu adı gerekli.' }); return; }
-    let targetIp = payload.ip || 'local';
-    const code = normalizeCode(payload.code);
-    const side = payload.side === 'p2' ? 'p2' : 'p1';
-    if (code && rooms.get(code)?.players?.[side]) targetIp = rooms.get(code).players[side].ip || targetIp;
-    bannedPlayers.set(rawName.toLowerCase(), { name: rawName, reason: String(payload.reason || 'Admin engeli').trim().slice(0, 60) || 'Admin engeli', ip: targetIp, bannedAt: new Date().toISOString() });
-    for (let i = matchQueue.length - 1; i >= 0; i--) {
-      if (matchQueue[i].lowerName === rawName.toLowerCase() || (targetIp !== 'local' && matchQueue[i].ip === targetIp)) matchQueue.splice(i, 1);
-    }
-    for (const [rCode, room] of rooms.entries()) {
-      for (const s of ['p1', 'p2']) {
-        const entry = room.players[s];
-        if (!entry) continue;
-        if (normalizeName(room.names[s]).toLowerCase() === rawName.toLowerCase() || (targetIp !== 'local' && entry.ip === targetIp)) {
-          removePlayerFromRoom(room, s, 'Admin tarafından engellendin (BAN).', 'room_banned');
-        }
-      }
-      if (Object.keys(room.players).length === 0) rooms.delete(rCode);
-      else broadcastRoom(room);
-    }
-    emitRoomsList(); emitAdminSnapshot();
-    socket.emit('admin_notice', { message: `${rawName} engellendi.` });
-  });
-
-  socket.on('admin_unban_player', (payload = {}) => {
-    if (!isAdminSocket(socket)) { socket.emit('admin_error', { message: 'Yetkisiz işlem.' }); return; }
-    const key = normalizeName(payload.name || payload.key).toLowerCase();
-    bannedPlayers.delete(key); emitAdminSnapshot();
-    socket.emit('admin_notice', { message: `${key} engeli kaldırıldı.` });
-  });
-
-  socket.on('get_rooms', () => socket.emit('rooms_list', getPublicRoomsList()));
-
-  socket.on('create_room', (payload = {}) => {
-    removeFromQueue(socket.id);
-    const auth = getAuthenticatedUser(socket);
-    const playerName = auth ? auth.user.username : (normalizeName(payload.name) || 'Kurucu');
-    const ban = isPlayerBanned(playerName, ip);
-    if (ban) { socket.emit('room_error', { message: `Engellendin: ${ban.reason}` }); return; }
-    const code = normalizeCode(payload.code) || `ODA-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-    const visibility = payload.visibility === 'private' ? 'private' : 'public';
-    const password = String(payload.password || '').trim();
-    let room = rooms.get(code);
-    if (room) {
-      if (Object.keys(room.players).length >= 2) { socket.emit('room_error', { message: 'Bu oda şu an dolu (2/2).' }); return; }
-      if (!verifyPassword(password, room.passwordHash)) { socket.emit('room_error', { message: 'Oda şifresi hatalı.' }); return; }
-    } else {
-      room = createRoom(code, { title: payload.title, visibility, password, matchSeconds: payload.matchSeconds });
-      rooms.set(code, room);
-    }
-    const side = room.players.p1 ? 'p2' : 'p1';
-    room.names[side] = playerName; room.accounts[side] = auth ? auth.key : null;
-    room.ready[side] = false; room.rematch[side] = false;
-    room.players[side] = { id: socket.id, ip, state: createPlayer(side) };
-    socket.join(code); socket.data.code = code; socket.data.side = side;
-    socket.emit('room_joined', { code, title: room.title, side, visibility: room.visibility, locked: Boolean(room.passwordHash), chatHistory: room.chatHistory.slice(-10), world: WORLD });
-    broadcastRoom(room); emitRoomsList(); emitAdminSnapshot();
-  });
-
-  socket.on('join_room', (payload = {}) => {
-    removeFromQueue(socket.id);
-    const auth = getAuthenticatedUser(socket);
-    const playerName = auth ? auth.user.username : (normalizeName(payload.name) || 'Misafir');
-    const ban = isPlayerBanned(playerName, ip);
-    if (ban) { socket.emit('room_error', { message: `Engellendin: ${ban.reason}` }); return; }
-    const code = normalizeCode(typeof payload === 'string' ? payload : payload.code);
-    if (!code) { socket.emit('room_error', { message: 'Geçerli bir oda kodu gir (3-12 karakter).' }); return; }
-    const room = rooms.get(code);
-    if (!room) { socket.emit('room_error', { message: 'Oda bulunamadı.' }); return; }
-    if (Object.keys(room.players).length >= 2) { socket.emit('room_error', { message: 'Oda dolu (2/2).' }); return; }
-    if (!verifyPassword(payload.password, room.passwordHash)) { socket.emit('room_error', { message: room.passwordHash ? 'Şifre yanlış veya eksik.' : 'Oda şifresi hatalı.' }); return; }
-    const side = room.players.p1 ? 'p2' : 'p1';
-    room.names[side] = playerName; room.accounts[side] = auth ? auth.key : null;
-    room.ready[side] = false; room.rematch[side] = false;
-    room.players[side] = { id: socket.id, ip, state: createPlayer(side) };
-    socket.join(code); socket.data.code = code; socket.data.side = side;
-    socket.emit('room_joined', { code, title: room.title, side, visibility: room.visibility, locked: Boolean(room.passwordHash), chatHistory: room.chatHistory.slice(-10), world: WORLD });
-    broadcastRoom(room); emitRoomsList(); emitAdminSnapshot();
-  });
-
-  socket.on('set_ready', (isReady) => {
-    const { code, side } = socket.data || {};
-    const room = rooms.get(code);
-    if (!room || !room.players[side]) return;
-    room.ready[side] = Boolean(isReady);
-    if (room.players.p1 && room.players.p2 && room.ready.p1 && room.ready.p2) {
-      room.rematch = { p1: false, p2: false }; room.score = [0, 0]; room.timeLeft = room.matchSeconds;
-      room.matchOver = false; room.historyRecorded = false; room.matchStarted = true; room.goalFreezeUntil = 0;
-      resetPositions(room);
-      io.to(code).emit('match_start', { timeLeft: room.matchSeconds });
-    }
-    broadcastRoom(room); emitRoomsList(); emitAdminSnapshot();
-  });
-
-  socket.on('request_rematch', () => {
-    const { code, side } = socket.data || {};
-    const room = rooms.get(code);
-    if (!room || !room.matchOver || !room.players[side]) return;
-    room.rematch[side] = true;
-    io.to(code).emit('rematch_state', { rematch: { ...room.rematch } });
-    if (room.players.p1 && room.players.p2 && room.rematch.p1 && room.rematch.p2) {
-      room.rematch = { p1: false, p2: false }; room.ready = { p1: true, p2: true };
-      room.score = [0, 0]; room.timeLeft = room.matchSeconds; room.matchOver = false; room.historyRecorded = false; room.matchStarted = true; room.goalFreezeUntil = 0;
-      resetPositions(room);
-      io.to(code).emit('match_start', { timeLeft: room.matchSeconds });
-      broadcastRoom(room); emitRoomsList();
-    }
-  });
-
-  socket.on('chat_message', (rawText) => {
-    const { code, side } = socket.data || {};
-    const room = rooms.get(code);
-    if (!room || !side) return;
-    const text = String(rawText || '').trim().replace(/\s+/g, ' ').slice(0, 140);
-    if (!text) return;
-    const msg = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, side, name: room.names[side] || side.toUpperCase(), text, ts: Date.now() };
-    room.chatHistory.push(msg);
-    if (room.chatHistory.length > 20) room.chatHistory.shift();
-    io.to(code).emit('chat_message', msg);
-  });
-
-  socket.on('kick_guest', () => {
-    const { code, side } = socket.data || {};
-    const room = rooms.get(code);
-    if (!room || side !== 'p1' || !room.players.p2) return;
-    removePlayerFromRoom(room, 'p2', 'Oda kurucusu seni odadan çıkardı.', 'room_kicked');
-    io.to(code).emit('guest_kicked', { side: 'p2' });
-    broadcastRoom(room); emitRoomsList(); emitAdminSnapshot();
-  });
-
-  socket.on('close_room', () => {
-    const { code, side } = socket.data || {};
-    const room = rooms.get(code);
-    if (!room || side !== 'p1') return;
-    const socketsInRoom = io.sockets.adapter.rooms.get(code);
-    if (socketsInRoom) {
-      for (const socketId of socketsInRoom) {
-        const member = io.sockets.sockets.get(socketId);
-        if (!member) continue;
-        member.leave(code); member.data.code = null; member.data.side = null;
-        member.emit('room_closed', { code, message: 'Oda kurucusu odayı kapattı.' });
-      }
-    }
-    rooms.delete(code); emitRoomsList(); emitAdminSnapshot();
-  });
-
-  socket.on('input', (input = {}) => {
-    const { code, side } = socket.data || {};
-    const entry = rooms.get(code)?.players?.[side];
-    if (!entry) return;
-    entry.state.input = { left: Boolean(input.left), right: Boolean(input.right), jump: Boolean(input.jump), kick: Boolean(input.kick) };
-  });
-
-  socket.on('use_ability', (ability) => {
-    const { code, side } = socket.data || {};
-    const room = rooms.get(code);
-    const p = room?.players?.[side]?.state;
-    if (!p) return;
-    const now = Date.now();
-    if (ability === 'power' && p.bars.power >= 100) { p.bars.power = 0; p.buffs.powerArmed = true; io.to(code).emit('ability_triggered', { by: side, ability }); }
-    else if (ability === 'freeze' && p.bars.freeze >= 100) {
-      const opp = room.players[side === 'p1' ? 'p2' : 'p1']?.state;
-      if (opp) { p.bars.freeze = 0; opp.buffs.frozenUntil = now + 3500; io.to(code).emit('ability_triggered', { by: side, ability }); }
-    } else if (ability === 'giant' && p.bars.giant >= 100) { p.bars.giant = 0; p.buffs.giantUntil = now + 6500; io.to(code).emit('ability_triggered', { by: side, ability }); }
-  });
-
-  function cleanupSocket(reason) {
-    removeFromQueue(socket.id);
-    const { code, side, adminToken } = socket.data || {};
-    if (reason === 'disconnect' && adminToken) adminTokens.delete(adminToken);
-    const room = rooms.get(code);
-    if (!room || !side) return;
-    if (reason === 'leave') socket.leave(code);
-    delete room.players[side]; room.accounts[side] = null; room.ready[side] = false; room.rematch[side] = false; room.matchStarted = false;
-    socket.data.code = null; socket.data.side = null;
-    if (Object.keys(room.players).length === 0) rooms.delete(code);
-    else { io.to(code).emit('opponent_left', { side }); broadcastRoom(room); }
-    emitRoomsList(); emitAdminSnapshot();
+  for (let i = 0; i < trail.length; i++) {
+    const t = trail[i];
+    ctx.fillStyle = t.fire ? `rgba(251,146,60,${(i + 1) / 42})` : `rgba(255,255,255,${(i + 1) / 60})`;
+    ctx.beginPath(); ctx.arc(t.x, t.y, BALL_R * 0.65, 0, Math.PI * 2); ctx.fill();
   }
 
-  socket.on('leave_room', () => cleanupSocket('leave'));
-  socket.on('disconnect', () => cleanupSocket('disconnect'));
+  drawPlayer(state.p1, '#dc2626', state.simTime);
+  drawPlayer(state.p2, '#0284c7', state.simTime);
+
+  const b = state.ball;
+  ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.spin);
+  ctx.fillStyle = b.fire ? '#fb923c' : '#ffffff';
+  ctx.beginPath(); ctx.arc(0, 0, BALL_R, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.restore();
+}
+
+function loop(ts) {
+  acc += Math.min((ts - lastTs) / 1000, 0.05);
+  lastTs = ts;
+  while (acc >= FIXED_DT) { stepPhysics(); acc -= FIXED_DT; }
+  draw(); syncHud();
+  requestAnimationFrame(loop);
+}
+
+// Mod & Modal Kontrolleri
+function setModeTab(next) {
+  mode = next === 'ai' ? 'ai' : 'match';
+  document.getElementById('modeMatchBtn').classList.toggle('ghost', mode !== 'match');
+  document.getElementById('modeAiBtn').classList.toggle('ghost', mode !== 'ai');
+  document.getElementById('matchPanel').classList.toggle('hidden-panel', mode !== 'match');
+  document.getElementById('aiPanel').classList.toggle('hidden-panel', mode !== 'ai');
+  document.getElementById('infoPanel').classList.add('hidden-panel');
+}
+document.getElementById('modeMatchBtn').onclick = () => setModeTab('match');
+document.getElementById('modeAiBtn').onclick = () => setModeTab('ai');
+document.getElementById('modeInfoBtn').onclick = () => document.getElementById('infoPanel').classList.toggle('hidden-panel');
+document.getElementById('openLobbyBtn').onclick = () => overlay.classList.remove('hidden');
+
+const profileModal = document.getElementById('profileModal');
+function switchModalTab(tab) {
+  const isLb = tab === 'lb';
+  document.getElementById('tabProfileBtn').classList.toggle('ghost', isLb);
+  document.getElementById('tabLbBtn').classList.toggle('ghost', !isLb);
+  document.getElementById('profilePanel').classList.toggle('hidden-panel', isLb);
+  document.getElementById('lbPanel').classList.toggle('hidden-panel', !isLb);
+  if (isLb) socket?.emit('get_leaderboard');
+}
+document.getElementById('openProfileBtn').onclick = () => { profileModal.classList.add('show'); socket?.emit('get_profile'); socket?.emit('get_leaderboard'); };
+document.getElementById('closeModalBtn').onclick = () => profileModal.classList.remove('show');
+document.getElementById('tabProfileBtn').onclick = () => switchModalTab('profile');
+document.getElementById('tabLbBtn').onclick = () => switchModalTab('lb');
+document.getElementById('lbRefreshBtn').onclick = () => socket?.emit('get_leaderboard');
+
+function renderProfile(profile) {
+  currentProfile = profile;
+  const btn = document.getElementById('openProfileBtn');
+  const authBox = document.getElementById('authBox');
+  const userCard = document.getElementById('userCard');
+  if (!profile) {
+    btn.textContent = '👤 Profil'; btn.classList.remove('active');
+    authBox.classList.remove('hidden-panel'); userCard.style.display = 'none';
+    renderLeaderboard(lbData);
+    return;
+  }
+  btn.textContent = `👤 ${profile.username}`; btn.classList.add('active');
+  authBox.classList.add('hidden-panel'); userCard.style.display = 'flex';
+  document.getElementById('userTitle').textContent = profile.username;
+  document.getElementById('kPlayed').textContent = profile.stats.played;
+  document.getElementById('kWins').textContent = profile.stats.wins;
+  document.getElementById('kPoints').textContent = profile.stats.points;
+  document.getElementById('kGoals').textContent = `${profile.stats.goalsFor}-${profile.stats.goalsAgainst}`;
+  const hb = document.getElementById('historyBody');
+  hb.innerHTML = profile.matches?.length
+    ? profile.matches.map((m) => {
+        const cls = m.result === 'win' ? 'pill-win' : m.result === 'loss' ? 'pill-loss' : 'pill-draw';
+        const txt = m.result === 'win' ? 'Galibiyet' : m.result === 'loss' ? 'Mağlubiyet' : 'Berabere';
+        return `<tr><td>${m.opponent}</td><td><strong>${m.score}</strong></td><td class="${cls}">${txt}</td></tr>`;
+      }).join('')
+    : '<tr><td colspan="3" class="status">Henüz maç yok.</td></tr>';
+  renderLeaderboard(lbData);
+}
+
+function renderLeaderboard(payload) {
+  if (payload && typeof payload === 'object') {
+    lbData = {
+      rows: Array.isArray(payload.rows) ? payload.rows : [],
+      allUsers: Array.isArray(payload.allUsers) ? payload.allUsers : [],
+      totalPlayers: Number(payload.totalPlayers || 0)
+    };
+  }
+  const q = document.getElementById('lbSearch').value.trim().toLowerCase();
+  const meLower = (currentProfile?.username || '').toLowerCase();
+  const myEntry = meLower ? lbData.allUsers.find((u) => u.username.toLowerCase() === meLower) : null;
+  const list = q ? lbData.allUsers.filter((u) => u.username.toLowerCase().includes(q)) : lbData.rows;
+
+  document.getElementById('lbTotalBadge').textContent = q
+    ? `Kayıtlı: ${lbData.totalPlayers} • Eşleşen: ${list.length}`
+    : `Kayıtlı: ${lbData.totalPlayers}`;
+  document.getElementById('lbMyRankBadge').textContent = !meLower
+    ? 'Sıran: Giriş yap'
+    : myEntry ? `Sıran: #${myEntry.rank} (${myEntry.points}p)` : 'Sıran: —';
+
+  const body = document.getElementById('lbBody');
+  if (!list.length) {
+    body.innerHTML = `<tr><td colspan="5" class="status">${q ? 'Eşleşme bulunamadı.' : 'Henüz oyuncu yok.'}</td></tr>`;
+    return;
+  }
+  const medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
+  body.innerHTML = list.map((r) => {
+    const cls = meLower && r.username.toLowerCase() === meLower ? ' class="me-row"' : '';
+    const rank = medals[r.rank] ? `${medals[r.rank]} ${r.rank}` : `#${r.rank}`;
+    const av = r.goalDiff > 0 ? `+${r.goalDiff}` : String(r.goalDiff);
+    return `<tr${cls}><td><strong>${rank}</strong></td><td>${r.username}</td><td><strong>${r.points}</strong></td><td>${r.wins}/${r.draws}/${r.losses}</td><td>${av}</td></tr>`;
+  }).join('');
+}
+
+document.getElementById('lbSearch').addEventListener('input', () => renderLeaderboard(lbData));
+document.getElementById('lbClearBtn').onclick = () => { document.getElementById('lbSearch').value = ''; renderLeaderboard(lbData); };
+
+// Eşleşme, Üyelik & Sohbet Olayları
+document.getElementById('registerBtn').onclick = () => socket?.emit('auth_register', { username: document.getElementById('authUser').value, password: document.getElementById('authPass').value });
+document.getElementById('loginBtn').onclick = () => socket?.emit('auth_login', { username: document.getElementById('authUser').value, password: document.getElementById('authPass').value });
+document.getElementById('logoutBtn').onclick = () => { localStorage.removeItem('kt_v2_token'); socket?.emit('auth_logout'); };
+document.getElementById('queueJoinBtn').onclick = () => { mode = 'match'; socket?.emit('queue_join', { guestName: currentProfile?.username || 'Misafir' }); };
+document.getElementById('queueLeaveBtn').onclick = () => socket?.emit('queue_leave');
+document.getElementById('readyBtn').onclick = () => { isReady = !isReady; document.getElementById('readyBtn').textContent = isReady ? 'Hazır (İptal)' : 'Hazırım'; socket?.emit('set_ready', isReady); };
+document.getElementById('leaveRoomBtn').onclick = () => socket?.emit('leave_room');
+document.getElementById('startAiBtn').onclick = startAiMatch;
+
+document.getElementById('rematchBtn').onclick = () => {
+  if (mode === 'ai') { startAiMatch(); return; }
+  if (rematchSent) return;
+  rematchSent = true;
+  rematchState[mySide] = true;
+  updateRematchUI();
+  socket?.emit('request_rematch');
+};
+
+function appendChat(msg) {
+  const log = document.getElementById('chatLog');
+  const row = document.createElement('div');
+  row.className = 'chat-row';
+  const cls = msg.side === 'p2' ? 'p2' : 'p1';
+  row.innerHTML = `<strong class="${cls}">${msg.name}:</strong> ${msg.text}`;
+  log.appendChild(row);
+  log.scrollTop = log.scrollHeight;
+  if (msg.side !== 'system') setOverheadBubble(msg.side, msg.text);
+}
+
+document.getElementById('chatForm').onsubmit = (e) => {
+  e.preventDefault();
+  const inp = document.getElementById('chatInput');
+  const txt = inp.value.trim();
+  if (!txt) return;
+  inp.value = '';
+  if (onlineRoom && socket) socket.emit('chat_message', txt);
+  else appendChat({ side: mySide, name: currentProfile?.username || 'Sen', text: txt });
+};
+document.getElementById('quickChips').addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip');
+  if (!btn) return;
+  const txt = btn.dataset.msg;
+  if (onlineRoom && socket) socket.emit('chat_message', txt);
+  else appendChat({ side: mySide, name: currentProfile?.username || 'Sen', text: txt });
 });
 
-setInterval(() => {
-  const now = Date.now();
-  for (const room of rooms.values()) {
-    const dt = Math.min((now - room.lastTick) / 1000, 0.05);
-    room.lastTick = now;
-    if (!room.matchStarted || !room.players.p1 || !room.players.p2) continue;
-    stepPhysics(room, dt, now);
-    io.to(room.code).emit('state', { now, score: room.score, timeLeft: Math.ceil(room.timeLeft), ball: room.ball, players: { p1: room.players.p1.state, p2: room.players.p2.state } });
-  }
-}, 1000 / WORLD.tickRate);
+document.getElementById('btnPower').onclick = () => useSkill('power');
+document.getElementById('btnFreeze').onclick = () => useSkill('freeze');
+document.getElementById('btnGiant').onclick = () => useSkill('giant');
 
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`Kafa Topu Online aktif: http://localhost:${PORT}`));
+if (socket) {
+  socket.on('connect', () => {
+    const saved = localStorage.getItem('kt_v2_token');
+    if (saved) socket.emit('auth_resume', { token: saved });
+  });
+  socket.on('auth_result', (res) => {
+    if (res.ok && res.token) localStorage.setItem('kt_v2_token', res.token);
+    else if (!res.ok && !res.silent) localStorage.removeItem('kt_v2_token');
+    if (res.message) document.getElementById('authStatus').textContent = res.message;
+    renderProfile(res.ok ? res.profile : null);
+  });
+  socket.on('profile_data', renderProfile);
+  socket.on('leaderboard_data', renderLeaderboard);
+  socket.on('queue_status', (st) => {
+    document.getElementById('queueJoinBtn').disabled = Boolean(st.queued);
+    document.getElementById('queueLeaveBtn').disabled = !st.queued;
+    if (st.matched) document.getElementById('queueText').textContent = `Eşleşildi! Rakip: ${st.opponent} (${st.code})`;
+    else if (st.queued) document.getElementById('queueText').textContent = `Rakip aranıyor... (${st.position}/${st.queueSize})`;
+    else document.getElementById('queueText').textContent = 'Rastgele online rakip ile eşleşmeye hazır.';
+  });
+  socket.on('room_joined', ({ code, side, opponent, chatHistory }) => {
+    mode = 'match'; onlineRoom = code; mySide = side; isReady = false; rematchSent = false;
+    rematchState = { p1: false, p2: false }; updateRematchUI();
+    document.getElementById('readyBtn').disabled = false; document.getElementById('leaveRoomBtn').disabled = false;
+    document.getElementById('readyBtn').textContent = 'Hazırım';
+    document.getElementById('p1Name').textContent = side === 'p1' ? (currentProfile?.username || 'Sen') : opponent;
+    document.getElementById('p2Name').textContent = side === 'p2' ? (currentProfile?.username || 'Sen') : opponent;
+    document.getElementById('chatLog').innerHTML = '';
+    (chatHistory || []).forEach(appendChat);
+    document.getElementById('statusText').textContent = `Eşleşme odası ${code} hazır.`;
+  });
+  socket.on('room_state', (st) => {
+    state.score = st.score || [0, 0];
+    state.timeLeft = st.timeLeft ?? 60;
+    const p1 = st.players?.find((p) => p.side === 'p1');
+    const p2 = st.players?.find((p) => p.side === 'p2');
+    if (p1) document.getElementById('p1Name').textContent = p1.name;
+    if (p2) document.getElementById('p2Name').textContent = p2.name;
+  });
+  socket.on('match_start', () => {
+    running = true; rematchSent = false; rematchState = { p1: false, p2: false };
+    resetStats(); resetPositions();
+    document.getElementById('rematchBox').classList.remove('show');
+    overlay.classList.add('hidden');
+    showToast('BAŞLA!');
+  });
+  socket.on('goal_sync', ({ score, scorer }) => {
+    state.score = score || state.score;
+    triggerGoalHud(scorer);
+  });
+  socket.on('chat_message', appendChat);
+  socket.on('opponent_left', () => { running = false; overlay.classList.remove('hidden'); appendChat({ name: 'Sistem', side: 'system', text: 'Rakip odadan ayrıldı.' }); });
+  socket.on('room_left', () => { onlineRoom = null; isReady = false; document.getElementById('readyBtn').disabled = true; document.getElementById('leaveRoomBtn').disabled = true; });
+  socket.on('match_over', ({ score }) => {
+    running = false; isReady = false; rematchSent = false;
+    state.score = score || state.score;
+    document.getElementById('readyBtn').textContent = 'Hazırım';
+    document.getElementById('rematchText').textContent = `Maç bitti (${state.score[0]}-${state.score[1]})!`;
+    updateRematchUI();
+    document.getElementById('rematchBox').classList.add('show');
+    overlay.classList.remove('hidden');
+  });
+}
+
+window.addEventListener('keydown', (e) => {
+  if (document.activeElement?.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k === 'a' || e.key === 'ArrowLeft') keys.left = true;
+  if (k === 'd' || e.key === 'ArrowRight') keys.right = true;
+  if (k === 'w' || e.key === 'ArrowUp') keys.jump = true;
+  if (e.code === 'Space') { e.preventDefault(); keys.kick = true; }
+  if (k === 'e') useSkill('power');
+  if (k === 'q') useSkill('freeze');
+  if (k === 'r') useSkill('giant');
+});
+window.addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'a' || e.key === 'ArrowLeft') keys.left = false;
+  if (k === 'd' || e.key === 'ArrowRight') keys.right = false;
+  if (k === 'w' || e.key === 'ArrowUp') keys.jump = false;
+  if (e.code === 'Space') keys.kick = false;
+});
+window.addEventListener('blur', () => { keys.left = keys.right = keys.jump = keys.kick = false; });
+
+requestAnimationFrame(loop);
