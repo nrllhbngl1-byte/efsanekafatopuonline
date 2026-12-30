@@ -3,14 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Kafa Topu V2</title>
+  <title>Efsane Kafa Topu V3</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
   <style>
     :root {
       --red: #dc2626;
       --red-bright: #ff3b5c;
       --white: #f8fafc;
-      --glass: rgba(15, 23, 42, 0.76);
-      --glass-strong: rgba(10, 15, 30, 0.96);
+      --glass: rgba(15, 23, 42, 0.78);
+      --glass-strong: rgba(9, 14, 28, 0.97);
       --border: rgba(255, 255, 255, 0.22);
       --muted: #cbd5e1;
     }
@@ -18,15 +21,15 @@
     body {
       margin: 0; min-height: 100vh; padding: 14px;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-      color: var(--white); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: var(--white); font-family: 'Poppins', system-ui, -apple-system, sans-serif;
       background:
-        radial-gradient(circle at 15% 10%, rgba(220, 38, 38, 0.35), transparent 44%),
-        radial-gradient(circle at 85% 12%, rgba(248, 250, 252, 0.14), transparent 42%),
+        radial-gradient(circle at 14% 8%, rgba(220, 38, 38, 0.36), transparent 44%),
+        radial-gradient(circle at 86% 12%, rgba(248, 250, 252, 0.14), transparent 42%),
         #070b14;
     }
     .glass {
       width: min(980px, 100%); background: var(--glass);
-      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px);
       border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 18px 45px rgba(0, 0, 0, 0.45);
     }
     .hud { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 10px 18px; }
@@ -71,7 +74,7 @@
     .panel h1 span { color: var(--red-bright); }
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    input, select, button { padding: 9px 12px; border-radius: 11px; border: 1px solid var(--border); font-weight: 700; font-size: 13px; }
+    input, select, button { padding: 9px 12px; border-radius: 11px; border: 1px solid var(--border); font-weight: 700; font-size: 13px; font-family: inherit; }
     input, select { flex: 1; min-width: 110px; background: rgba(15, 23, 42, 0.9); color: #fff; }
     button { background: linear-gradient(135deg, #dc2626, #ff3b5c); color: #fff; border-color: rgba(255, 255, 255, 0.45); cursor: pointer; }
     button.ghost { background: rgba(255, 255, 255, 0.12); border-color: var(--border); }
@@ -98,10 +101,10 @@
     .chip { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.08); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
     .modal-backdrop { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(2, 6, 23, 0.8); backdrop-filter: blur(8px); }
     .modal-backdrop.show { display: flex; }
-    .modal-card { width: min(860px, 100%); max-height: 90vh; overflow-y: auto; padding: 20px; background: var(--glass-strong); display: flex; flex-direction: column; gap: 12px; }
+    .modal-card { width: min(920px, 100%); max-height: 90vh; overflow-y: auto; padding: 20px; background: var(--glass-strong); display: flex; flex-direction: column; gap: 12px; }
     .modal-head { display: flex; justify-content: space-between; align-items: center; }
     .modal-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
     .kpi { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border); border-radius: 12px; padding: 10px; text-align: center; }
     .kpi strong { display: block; font-size: 18px; }
     .kpi span { font-size: 11px; color: var(--muted); }
@@ -157,7 +160,7 @@
     <div class="toast" id="toast">GOL!</div>
     <div class="overlay" id="overlay">
       <div class="glass panel">
-        <h1>KAFA TOPU <span>V2</span></h1>
+        <h1>EFSANE KAFA TOPU <span>V3</span></h1>
         <div class="mode-grid">
           <button type="button" id="modeMatchBtn">⚡ Rastgele Eşleşme</button>
           <button type="button" class="ghost" id="modeAiBtn">🤖 AI Mod</button>
@@ -239,7 +242,7 @@
   <div class="modal-backdrop" id="profileModal" aria-hidden="true">
     <div class="glass modal-card">
       <div class="modal-head">
-        <h2>👤 Profil, Liderlik & Yönetim</h2>
+        <h2>👤 Profil, Liderlik & V3 Admin</h2>
         <button type="button" class="ghost mini" id="closeModalBtn">Kapat</button>
       </div>
       <div class="modal-tabs" id="modalTabs">
@@ -295,41 +298,80 @@
 
       <div id="adminPanel" class="box-card hidden-panel">
         <div class="kpi-grid">
-          <div class="kpi"><strong id="admLive">0</strong><span>Canlı Kullanıcı</span></div>
-          <div class="kpi"><strong id="admInstant">0</strong><span>Anlık Bağlantı</span></div>
+          <div class="kpi"><strong id="admLive">0</strong><span>Canlı / Anlık</span></div>
+          <div class="kpi"><strong id="admSessions">0</strong><span>Aktif Oturum</span></div>
           <div class="kpi"><strong id="admRooms">0</strong><span>Aktif Oda</span></div>
           <div class="kpi"><strong id="admUsers">0</strong><span>Kayıtlı Üye</span></div>
+          <div class="kpi"><strong id="admBanned">0</strong><span>Banlı Hesap</span></div>
         </div>
+
         <div class="row" style="justify-content:space-between;">
           <strong>Aktif Odalar & Skor Müdahalesi</strong>
-          <button type="button" class="ghost mini" id="admRefreshBtn">Yenile</button>
+          <div class="row">
+            <button type="button" class="ghost mini" id="admRefreshBtn">Yenile</button>
+            <a class="pill" id="admExportLink" href="/api/admin/audit/export" target="_blank" style="text-decoration:none">Audit JSON</a>
+            <button type="button" class="danger mini" id="admClearAuditBtn">Audit Temizle</button>
+          </div>
         </div>
         <table class="table">
           <thead><tr><th>Kod</th><th>Oyuncular</th><th>Skor (P1-P2)</th><th>Süre</th><th>İşlem</th></tr></thead>
           <tbody id="admRoomsBody"><tr><td colspan="5" class="status">Aktif oda yok.</td></tr></tbody>
         </table>
 
-        <strong>Kullanıcı Düzenleme / Atma / Silme</strong>
+        <div id="admBanCard" class="box-card">
+          <div class="row">
+            <select id="admBanTarget"><option value="">Kullanıcı seç...</option></select>
+            <select id="admBanDuration">
+              <option value="15m">15 Dakika</option>
+              <option value="1h">1 Saat</option>
+              <option value="24h">24 Saat</option>
+              <option value="7d">7 Gün</option>
+              <option value="permanent" selected>Kalıcı</option>
+            </select>
+            <input id="admBanReason" maxlength="120" placeholder="Ban sebebi" />
+            <label class="row" style="font-size:12px;cursor:pointer"><input type="checkbox" id="admBanIpChk" style="flex:0;min-width:0" /> IP Ban</label>
+            <button type="button" class="danger mini" id="admBanBtn">Banla</button>
+            <button type="button" class="ghost mini" id="admUnbanBtn">Banı Aç</button>
+          </div>
+        </div>
+
         <div id="admEditCard" class="box-card hidden-panel">
           <div class="row">
             <input id="admEditName" maxlength="16" placeholder="Kullanıcı adı" />
-            <select id="admEditRole">
-              <option value="user">user</option>
-              <option value="admin">admin</option>
-            </select>
-            <input id="admEditPlayed" type="number" min="0" placeholder="Maç" style="max-width:85px" />
-            <input id="admEditWins" type="number" min="0" placeholder="G" style="max-width:75px" />
-            <input id="admEditDraws" type="number" min="0" placeholder="B" style="max-width:75px" />
-            <input id="admEditLosses" type="number" min="0" placeholder="M" style="max-width:75px" />
+            <select id="admEditRole"><option value="user">user</option><option value="admin">admin</option></select>
+            <input id="admEditPlayed" type="number" min="0" placeholder="Maç" style="max-width:80px" />
+            <input id="admEditWins" type="number" min="0" placeholder="G" style="max-width:70px" />
+            <input id="admEditDraws" type="number" min="0" placeholder="B" style="max-width:70px" />
+            <input id="admEditLosses" type="number" min="0" placeholder="M" style="max-width:70px" />
             <button type="button" class="mini" id="admSaveUserBtn">Kaydet</button>
             <button type="button" class="ghost mini" id="admCancelEditBtn">İptal</button>
           </div>
         </div>
+
+        <strong>Kullanıcılar</strong>
         <table class="table">
-          <thead><tr><th>Kullanıcı</th><th>Durum</th><th>Rol</th><th>G/B/M (Puan)</th><th>İşlem</th></tr></thead>
+          <thead><tr><th>Kullanıcı</th><th>Durum / Ban</th><th>Rol</th><th>G/B/M (Puan)</th><th>İşlem</th></tr></thead>
           <tbody id="admUsersBody"><tr><td colspan="5" class="status">Yükleniyor...</td></tr></tbody>
         </table>
-        <div class="status" id="admStatus">Admin paneli hazır.</div>
+
+        <strong>Anlık Oturumlar</strong>
+        <table class="table">
+          <thead><tr><th>Kullanıcı</th><th>IP</th><th>Token</th><th>İşlem</th></tr></thead>
+          <tbody id="admSessionsBody"><tr><td colspan="4" class="status">Oturum yok.</td></tr></tbody>
+        </table>
+
+        <strong>Aktif IP Banlar</strong>
+        <table class="table">
+          <thead><tr><th>IP</th><th>Tür</th><th>Sebep</th><th>İşlem</th></tr></thead>
+          <tbody id="admIpBansBody"><tr><td colspan="4" class="status">IP ban yok.</td></tr></tbody>
+        </table>
+
+        <strong>Son Admin İşlemleri (Audit)</strong>
+        <table class="table">
+          <thead><tr><th>Saat</th><th>Admin</th><th>İşlem</th><th>Hedef</th><th>Detay</th></tr></thead>
+          <tbody id="admAuditBody"><tr><td colspan="5" class="status">Kayıt yok.</td></tr></tbody>
+        </table>
+        <div class="status" id="admStatus">V3 Admin paneli hazır.</div>
       </div>
     </div>
   </div>
@@ -339,6 +381,7 @@
     (() => {
       const W = 960, H = 520, GROUND = 446, GOAL_W = 84, GOAL_H = 156, GOAL_TOP = GROUND - GOAL_H;
       const BALL_R = 17, PLAYER_R = 28, POST_R = 8, FIXED_DT = 1 / 60;
+      const TOKEN_KEY = 'kt_v3_token';
 
       const canvas = document.getElementById('c');
       const ctx = canvas.getContext('2d');
@@ -354,25 +397,22 @@
       let rematchState = { p1: false, p2: false }, running = false, goalPauseUntil = 0, goalBadgeTimer = null;
       let acc = 0, lastTs = performance.now(), trail = [], currentProfile = null;
       let lbData = { rows: [], allUsers: [], totalPlayers: 0 };
-      let adminSnapshot = { users: [], rooms: [] }, editingUserKey = null;
+      let adminSnapshot = { users: [], rooms: [], activeSessions: [], ipBans: [], auditLogs: [] }, editingUserKey = null;
 
       function makePlayer(side) {
         const left = side === 'p1';
         return { side, x: left ? 250 : W - 250, y: GROUND, vx: 0, vy: 0, facing: left ? 1 : -1, scaleY: 1, kickAnim: 0, bars: { power: 0, freeze: 0, giant: 0 }, armedPower: false, frozenUntil: 0, giantUntil: 0 };
       }
-
       const state = { timeLeft: 60, score: [0, 0], simTime: 0, diff: 'medium', ball: { x: W / 2, y: GROUND - 170, vx: 0, vy: 0, spin: 0, fire: false }, p1: makePlayer('p1'), p2: makePlayer('p2') };
 
       function showToast(text) {
         toast.textContent = text; toast.classList.add('show');
         clearTimeout(showToast._t); showToast._t = setTimeout(() => toast.classList.remove('show'), 1200);
       }
-
       function setOverheadBubble(side, text) {
         const clean = String(text || '').trim().slice(0, 26);
         if (clean) bubbles[side === 'p2' ? 'p2' : 'p1'] = { text: clean, expiresAt: performance.now() + 2000 };
       }
-
       function updateRematchUI() {
         document.getElementById('rematchSummary').textContent = `Özet — 🧱 Direk: ${matchStats.post} • 🔥 Süper Şut: ${matchStats.superShot}`;
         const p1N = document.getElementById('p1Name').textContent || 'P1', p2N = document.getElementById('p2Name').textContent || 'P2';
@@ -381,25 +421,19 @@
         b2.textContent = `${p2N}: ${rematchState.p2 ? '✅ Kabul Edildi' : '⏳ Bekleniyor'}`;
         b1.classList.toggle('accepted', Boolean(rematchState.p1)); b2.classList.toggle('accepted', Boolean(rematchState.p2));
       }
-
       function resetStats() { matchStats.post = 0; matchStats.superShot = 0; document.getElementById('statPost').textContent = '0'; document.getElementById('statSuper').textContent = '0'; updateRematchUI(); }
-
       function triggerGoalHud(scorerSide) {
         const box = document.getElementById('scoreBox'), badge = document.getElementById('goalBadge');
         const side = scorerSide === 'p2' ? 'p2' : 'p1';
         const name = scorerSide === 'admin' ? 'Admin Müdahalesi' : (side === 'p1' ? document.getElementById('p1Name').textContent : document.getElementById('p2Name').textContent);
-        badge.textContent = `⚽ GOL: ${name}`;
-        badge.classList.add('show'); box.classList.remove('goal-flash'); void box.offsetWidth; box.classList.add('goal-flash');
-        clearTimeout(goalBadgeTimer);
-        goalBadgeTimer = setTimeout(() => { badge.classList.remove('show'); box.classList.remove('goal-flash'); }, 1800);
+        badge.textContent = `⚽ GOL: ${name}`; badge.classList.add('show'); box.classList.remove('goal-flash'); void box.offsetWidth; box.classList.add('goal-flash');
+        clearTimeout(goalBadgeTimer); goalBadgeTimer = setTimeout(() => { badge.classList.remove('show'); box.classList.remove('goal-flash'); }, 1800);
       }
-
       function resetPositions() {
         state.p1.x = 250; state.p1.y = GROUND; state.p1.vx = 0; state.p1.vy = 0; state.p1.facing = 1; state.p1.armedPower = false;
         state.p2.x = W - 250; state.p2.y = GROUND; state.p2.vx = 0; state.p2.vy = 0; state.p2.facing = -1; state.p2.armedPower = false;
         state.ball = { x: W / 2, y: GROUND - 170, vx: 0, vy: 0, spin: 0, fire: false }; trail = [];
       }
-
       function startAiMatch() {
         if (onlineRoom && socket) socket.emit('leave_room');
         mode = 'ai'; mySide = 'p1';
@@ -409,10 +443,8 @@
         rematchState = { p1: false, p2: false }; resetStats(); resetPositions(); running = true;
         document.getElementById('p1Name').textContent = currentProfile?.username || 'Sen';
         document.getElementById('p2Name').textContent = 'AI Rakip';
-        document.getElementById('rematchBox').classList.add('hidden-panel');
-        overlay.classList.add('hidden'); showToast('BAŞLA!');
+        document.getElementById('rematchBox').classList.add('hidden-panel'); overlay.classList.add('hidden'); showToast('BAŞLA!');
       }
-
       function useSkill(name) {
         if (!running) return;
         const p = state[mySide] || state.p1;
@@ -420,7 +452,6 @@
         else if (name === 'freeze' && p.bars.freeze >= 100) { p.bars.freeze = 0; state.p2.frozenUntil = state.simTime + 3.2; showToast('❄️ RAKİP DONDURULDU'); }
         else if (name === 'giant' && p.bars.giant >= 100) { p.bars.giant = 0; p.giantUntil = state.simTime + 6.0; showToast('📏 DEV MOD'); }
       }
-
       function aiDecision(p2, ball, now) {
         if (now < p2.frozenUntil) return { move: 0, jump: false, kick: false, speed: 300 };
         const cfg = { easy: { speed: 235, jumpRange: 85, kickRange: 62 }, medium: { speed: 315, jumpRange: 118, kickRange: 74 }, hard: { speed: 385, jumpRange: 150, kickRange: 84 } }[state.diff] || { speed: 315, jumpRange: 118, kickRange: 74 };
@@ -432,7 +463,6 @@
         if (p2.bars.power >= 100 && kick) { p2.bars.power = 0; p2.armedPower = true; }
         return { move, jump, kick, speed: cfg.speed };
       }
-
       function stepPlayer(p, ctrl, now) {
         const frozen = now < p.frozenUntil, giant = now < p.giantUntil;
         p.scaleY += ((giant ? 1.52 : 1) - p.scaleY) * 0.22;
@@ -451,19 +481,16 @@
         p.y += p.vy * FIXED_DT;
         if (p.y > GROUND) { p.y = GROUND; p.vy = 0; }
       }
-
       function collideBallWithPlayer(p, kicking) {
         const b = state.ball, headY = p.y - PLAYER_R * (0.95 + (p.scaleY - 1) * 0.65);
         const dx = b.x - p.x, dy = b.y - headY, dist = Math.hypot(dx, dy), minD = BALL_R + PLAYER_R + (p.scaleY - 1) * 12;
         if (dist >= minD || dist < 0.001) return;
-        const nx = dx / dist, ny = dy / dist;
-        b.x = p.x + nx * minD; b.y = headY + ny * minD;
+        const nx = dx / dist, ny = dy / dist; b.x = p.x + nx * minD; b.y = headY + ny * minD;
         const isSuper = p.armedPower && kicking, mult = isSuper ? 1.9 : kicking ? 1.45 : 1.05;
         const speed = Math.max(420, Math.hypot(p.vx, p.vy) * 1.15 + (kicking ? 320 : 120));
         b.vx = nx * speed * mult + p.vx * 0.3; b.vy = Math.min(-210, ny * speed * mult * 0.92 + p.vy * 0.25); b.fire = isSuper;
         if (isSuper) { p.armedPower = false; p.kickAnim = 1; matchStats.superShot += 1; document.getElementById('statSuper').textContent = String(matchStats.superShot); updateRematchUI(); showToast('🔥 SÜPER ŞUT!'); }
       }
-
       function stepPhysics() {
         state.simTime += FIXED_DT; const now = state.simTime;
         if (mode === 'ai' && running) {
@@ -478,14 +505,12 @@
         const p2Ctrl = mode === 'ai' ? aiDecision(state.p2, state.ball, now) : { move: 0, jump: false, kick: false, speed: 355 };
         stepPlayer(state.p1, p1Ctrl, now); stepPlayer(state.p2, p2Ctrl, now);
         if (now < goalPauseUntil) return;
-
         const b = state.ball;
         b.vy += 980 * FIXED_DT; b.vx *= 0.994; b.x += b.vx * FIXED_DT; b.y += b.vy * FIXED_DT; b.spin += b.vx * FIXED_DT * 0.04;
         if (b.y - BALL_R < 10) { b.y = 10 + BALL_R; b.vy = Math.abs(b.vy) * 0.78; }
         if (b.y + BALL_R > GROUND) { b.y = GROUND - BALL_R; b.vy = -Math.abs(b.vy) * 0.72; b.vx *= 0.88; }
         if (b.x - BALL_R < 8) { b.x = 8 + BALL_R; b.vx = Math.abs(b.vx) * 0.6; }
         if (b.x + BALL_R > W - 8) { b.x = W - 8 - BALL_R; b.vx = -Math.abs(b.vx) * 0.6; }
-
         let postHit = false;
         for (const post of [{ x: GOAL_W, y: GOAL_TOP }, { x: W - GOAL_W, y: GOAL_TOP }]) {
           const dx = b.x - post.x, dy = b.y - post.y, dist = Math.hypot(dx, dy), minD = BALL_R + POST_R;
@@ -495,10 +520,8 @@
             if (dot < 0) { b.vx = (b.vx - 2 * dot * nx) * 0.86; b.vy = (b.vy - 2 * dot * ny) * 0.86; b.fire = false; postHit = true; matchStats.post += 1; document.getElementById('statPost').textContent = String(matchStats.post); updateRematchUI(); }
           }
         }
-
         collideBallWithPlayer(state.p1, keys.kick || state.p1.kickAnim > 0.15);
         collideBallWithPlayer(state.p2, p2Ctrl.kick || state.p2.kickAnim > 0.15);
-
         const inGoalHeight = b.y > GOAL_TOP + BALL_R * 0.75, leftGoal = b.x + BALL_R < GOAL_W - POST_R, rightGoal = b.x - BALL_R > W - GOAL_W + POST_R;
         if (!postHit && running && inGoalHeight && (leftGoal || rightGoal)) {
           const scorerSide = leftGoal ? 'p2' : 'p1';
@@ -509,7 +532,6 @@
         }
         trail.push({ x: b.x, y: b.y, fire: b.fire }); if (trail.length > 16) trail.shift();
       }
-
       function syncHud() {
         document.getElementById('s1').textContent = String(state.score[0]);
         document.getElementById('s2').textContent = String(state.score[1]);
@@ -524,12 +546,10 @@
         setBar('barFreeze', 'pctFreeze', 'btnFreeze', mine.bars.freeze);
         setBar('barGiant', 'pctGiant', 'btnGiant', mine.bars.giant);
       }
-
       function drawGoal(x, isLeft) {
         ctx.save(); ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 6; ctx.beginPath();
         ctx.moveTo(x, GROUND); ctx.lineTo(x, GOAL_TOP); ctx.lineTo(isLeft ? 8 : W - 8, GOAL_TOP); ctx.stroke(); ctx.restore();
       }
-
       function drawPlayer(p, color, now) {
         const headY = p.y - PLAYER_R * (0.95 + (p.scaleY - 1) * 0.65);
         ctx.save(); ctx.translate(p.x, headY); ctx.scale(p.facing, p.scaleY);
@@ -541,13 +561,12 @@
         ctx.restore();
         const b = bubbles[p.side];
         if (b && performance.now() < b.expiresAt) {
-          ctx.save(); ctx.font = '800 13px system-ui, sans-serif'; const bw = ctx.measureText(b.text).width + 22;
+          ctx.save(); ctx.font = '800 13px Poppins, sans-serif'; const bw = ctx.measureText(b.text).width + 22;
           ctx.fillStyle = p.side === 'p1' ? 'rgba(220, 38, 38, 0.94)' : 'rgba(2, 132, 199, 0.94)';
           ctx.beginPath(); ctx.roundRect(p.x - bw / 2, headY - PLAYER_R - 36, bw, 26, 10); ctx.fill();
           ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.text, p.x, headY - PLAYER_R - 23); ctx.restore();
         }
       }
-
       function draw() {
         ctx.clearRect(0, 0, W, H);
         const sky = ctx.createLinearGradient(0, 0, 0, GROUND); sky.addColorStop(0, '#0f172a'); sky.addColorStop(1, '#1e293b');
@@ -565,7 +584,6 @@
         ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.spin); ctx.fillStyle = b.fire ? '#fb923c' : '#ffffff';
         ctx.beginPath(); ctx.arc(0, 0, BALL_R, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
       }
-
       function loop(ts) {
         acc += Math.min((ts - lastTs) / 1000, 0.05); lastTs = ts;
         while (acc >= FIXED_DT) { stepPhysics(); acc -= FIXED_DT; }
@@ -580,7 +598,6 @@
         document.getElementById('aiPanel').classList.toggle('hidden-panel', mode !== 'ai');
         document.getElementById('infoPanel').classList.add('hidden-panel');
       }
-
       function switchModalTab(tab) {
         const isAdmin = tab === 'admin' && currentProfile?.role === 'admin';
         const isLb = !isAdmin && tab === 'lb';
@@ -601,7 +618,6 @@
         document.getElementById('tabAdminBtn').classList.toggle('hidden-panel', !isAdmin);
         document.getElementById('modalTabs').style.gridTemplateColumns = isAdmin ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)';
         if (!isAdmin && !document.getElementById('adminPanel').classList.contains('hidden-panel')) switchModalTab('profile');
-
         if (!profile) {
           btn.textContent = '👤 Profil'; btn.classList.remove('active'); authBox.classList.remove('hidden-panel'); userCard.classList.add('hidden-panel');
           renderLeaderboard(lbData); return;
@@ -644,52 +660,69 @@
       }
 
       function renderAdminSnapshot(snap) {
-        adminSnapshot = snap || { users: [], rooms: [] };
+        adminSnapshot = snap || { users: [], rooms: [], activeSessions: [], ipBans: [], auditLogs: [] };
         document.getElementById('admLive').textContent = String(snap?.liveUsers ?? 0);
-        document.getElementById('admInstant').textContent = String(snap?.instantUsers ?? 0);
+        document.getElementById('admSessions').textContent = String(snap?.activeSessionsCount ?? 0);
         document.getElementById('admRooms').textContent = String(snap?.roomCount ?? 0);
         document.getElementById('admUsers').textContent = String(snap?.registeredCount ?? 0);
+        document.getElementById('admBanned').textContent = String(snap?.bannedUsersCount ?? 0);
 
-        const rb = document.getElementById('admRoomsBody');
         const rooms = snap?.rooms || [];
-        rb.innerHTML = rooms.length ? rooms.map((r) => {
+        document.getElementById('admRoomsBody').innerHTML = rooms.length ? rooms.map((r) => {
           const pTxt = r.players.map((p) => `${p.side.toUpperCase()}: ${p.name} <button type="button" class="danger mini" data-kick-sid="${p.socketId}">At</button>`).join(' • ') || 'Boş';
           return `<tr>
-            <td><strong>${r.code}</strong></td>
-            <td>${pTxt}</td>
-            <td>
-              <input type="number" min="0" max="99" value="${r.score[0]}" data-s1="${r.code}" style="width:52px;min-width:0;padding:4px" />
-              -
-              <input type="number" min="0" max="99" value="${r.score[1]}" data-s2="${r.code}" style="width:52px;min-width:0;padding:4px" />
-              <button type="button" class="ghost mini" data-set-score="${r.code}">Skor</button>
-            </td>
+            <td><strong>${r.code}</strong></td><td>${pTxt}</td>
+            <td><input type="number" min="0" max="99" value="${r.score[0]}" data-s1="${r.code}" style="width:50px;min-width:0;padding:4px" /> - <input type="number" min="0" max="99" value="${r.score[1]}" data-s2="${r.code}" style="width:50px;min-width:0;padding:4px" /> <button type="button" class="ghost mini" data-set-score="${r.code}">Skor</button></td>
             <td>${r.timeLeft}s</td>
-            <td>
-              <button type="button" class="ghost mini" data-end-room="${r.code}">Bitir</button>
-              <button type="button" class="danger mini" data-close-room="${r.code}">Kapat</button>
-            </td>
+            <td><button type="button" class="ghost mini" data-end-room="${r.code}">Bitir</button> <button type="button" class="danger mini" data-close-room="${r.code}">Kapat</button></td>
           </tr>`;
         }).join('') : '<tr><td colspan="5" class="status">Aktif oda yok.</td></tr>';
 
-        const ub = document.getElementById('admUsersBody');
         const users = snap?.users || [];
-        ub.innerHTML = users.length ? users.map((u) => {
-          const isSelf = u.username.toLowerCase() === (currentProfile?.username || '').toLowerCase();
+        const sel = document.getElementById('admBanTarget');
+        const prevVal = sel.value;
+        sel.innerHTML = '<option value="">Kullanıcı seç...</option>' + users
+          .filter((u) => u.key !== currentProfile?.key)
+          .map((u) => `<option value="${u.key}">${u.username} (${u.role})</option>`).join('');
+        if (prevVal) sel.value = prevVal;
+
+        document.getElementById('admUsersBody').innerHTML = users.length ? users.map((u) => {
+          const isSelf = u.key === currentProfile?.key;
           const st = u.stats || {};
-          const statusHtml = u.online ? '<span class="dot-on">● Canlı</span>' : '<span class="dot-off">○ Çevrimdışı</span>';
+          const banBadge = !u.ban ? '' : u.ban.permanent
+            ? ' <span class="pill-loss">Kalıcı Ban</span>'
+            : ` <span class="pill-draw">Ban (${Math.max(1, Math.ceil((u.ban.until - Date.now()) / 60000))}dk)</span>`;
+          const statusHtml = `${u.online ? '<span class="dot-on">● Canlı</span>' : '<span class="dot-off">○ Çevrimdışı</span>'}${banBadge}`;
           const delBtn = isSelf ? '' : `<button type="button" class="danger mini" data-del-user="${u.key}">Sil</button>`;
           return `<tr>
-            <td><strong>${u.username}</strong></td>
-            <td>${statusHtml}</td>
-            <td>${u.role}</td>
+            <td><strong>${u.username}</strong></td><td>${statusHtml}</td><td>${u.role}</td>
             <td>${st.wins || 0}/${st.draws || 0}/${st.losses || 0} (${st.points || 0}p)</td>
-            <td>
-              <button type="button" class="ghost mini" data-edit-user="${u.key}">Düzenle</button>
-              <button type="button" class="ghost mini" data-kick-key="${u.key}">At</button>
-              ${delBtn}
-            </td>
+            <td><button type="button" class="ghost mini" data-edit-user="${u.key}">Düzenle</button> <button type="button" class="ghost mini" data-kick-key="${u.key}">At</button> ${delBtn}</td>
           </tr>`;
         }).join('') : '<tr><td colspan="5" class="status">Kayıtlı kullanıcı yok.</td></tr>';
+
+        const sessions = snap?.activeSessions || [];
+        document.getElementById('admSessionsBody').innerHTML = sessions.length ? sessions.map((s) => {
+          const isSelf = s.key === currentProfile?.key;
+          return `<tr><td>${s.username}</td><td>${s.ip}</td><td><code>${s.tokenPreview}</code></td><td>${isSelf ? '<span class="status">Sen</span>' : `<button type="button" class="danger mini" data-revoke="${s.token}">Kapat</button>`}</td></tr>`;
+        }).join('') : '<tr><td colspan="4" class="status">Oturum yok.</td></tr>';
+
+        const ipBans = snap?.ipBans || [];
+        document.getElementById('admIpBansBody').innerHTML = ipBans.length ? ipBans.map((b) =>
+          `<tr><td><code>${b.ip}</code></td><td>${b.permanent ? 'Kalıcı' : 'Süreli'}</td><td>${b.reason || ''}</td><td><button type="button" class="ghost mini" data-unban-ip="${b.ip}">Kaldır</button></td></tr>`
+        ).join('') : '<tr><td colspan="4" class="status">IP ban yok.</td></tr>';
+
+        const logs = snap?.auditLogs || [];
+        document.getElementById('admAuditBody').innerHTML = logs.length ? logs.slice(0, 25).map((l) => {
+          const t = new Date(l.timestamp).toLocaleTimeString('tr-TR');
+          const detail = l.action === 'set_score' ? `${l.details?.from?.join('-')} -> ${l.details?.to?.join('-')}`
+            : l.action === 'ban_user' ? `${l.details?.permanent ? 'Kalıcı' : 'Süreli'} (${l.details?.reason || ''})`
+              : l.action === 'end_match' || l.action === 'close_room' ? `Skor: ${(l.details?.score || []).join('-')} • ${(l.details?.players || []).join(' vs ')}`
+                : l.action === 'kick_player' ? `${l.details?.username || ''} ${l.details?.roomCode ? `(${l.details.roomCode})` : ''}`
+                  : l.action === 'update_user' ? `${l.details?.username || ''} • ${l.details?.role || ''}`
+                    : l.details?.username || '';
+          return `<tr><td>${t}</td><td>${l.actor}</td><td><strong>${l.action}</strong></td><td>${l.target || '-'}</td><td>${detail}</td></tr>`;
+        }).join('') : '<tr><td colspan="5" class="status">Kayıt yok.</td></tr>';
       }
 
       function appendChat(msg) {
@@ -717,7 +750,7 @@
 
       document.getElementById('registerBtn').onclick = () => socket?.emit('auth_register', { username: document.getElementById('authUser').value, password: document.getElementById('authPass').value });
       document.getElementById('loginBtn').onclick = () => socket?.emit('auth_login', { username: document.getElementById('authUser').value, password: document.getElementById('authPass').value });
-      document.getElementById('logoutBtn').onclick = () => { localStorage.removeItem('kt_v2_token'); socket?.emit('auth_logout'); };
+      document.getElementById('logoutBtn').onclick = () => { localStorage.removeItem(TOKEN_KEY); socket?.emit('auth_logout'); };
       document.getElementById('queueJoinBtn').onclick = () => { mode = 'match'; socket?.emit('queue_join', { guestName: currentProfile?.username || 'Misafir' }); };
       document.getElementById('queueLeaveBtn').onclick = () => socket?.emit('queue_leave');
       document.getElementById('readyBtn').onclick = () => { isReady = !isReady; document.getElementById('readyBtn').textContent = isReady ? 'Hazır (İptal)' : 'Hazırım'; socket?.emit('set_ready', isReady); };
@@ -725,14 +758,35 @@
       document.getElementById('startAiBtn').onclick = startAiMatch;
 
       document.getElementById('admRefreshBtn').onclick = () => socket?.emit('admin_get_snapshot');
+      document.getElementById('admClearAuditBtn').onclick = () => socket?.emit('admin_clear_audit');
+      document.getElementById('admBanBtn').onclick = () => {
+        const targetKey = document.getElementById('admBanTarget').value;
+        if (!targetKey) return;
+        socket?.emit('admin_ban_user', {
+          targetKey,
+          duration: document.getElementById('admBanDuration').value,
+          reason: document.getElementById('admBanReason').value,
+          banIp: document.getElementById('admBanIpChk').checked
+        });
+      };
+      document.getElementById('admUnbanBtn').onclick = () => {
+        const targetKey = document.getElementById('admBanTarget').value;
+        if (!targetKey) return;
+        socket?.emit('admin_unban_user', { targetKey });
+      };
+      document.getElementById('admIpBansBody').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-unban-ip]');
+        if (btn) socket?.emit('admin_unban_ip', { ip: btn.dataset.unbanIp });
+      });
+      document.getElementById('admSessionsBody').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-revoke]');
+        if (btn) socket?.emit('admin_revoke_session', { token: btn.dataset.revoke });
+      });
       document.getElementById('admRoomsBody').addEventListener('click', (e) => {
         const sBtn = e.target.closest('[data-set-score]');
         if (sBtn) {
           const code = sBtn.dataset.setScore;
-          const p1 = document.querySelector(`[data-s1="${code}"]`)?.value ?? 0;
-          const p2 = document.querySelector(`[data-s2="${code}"]`)?.value ?? 0;
-          socket?.emit('admin_set_score', { code, p1, p2 });
-          return;
+          return socket?.emit('admin_set_score', { code, p1: document.querySelector(`[data-s1="${code}"]`)?.value ?? 0, p2: document.querySelector(`[data-s2="${code}"]`)?.value ?? 0 });
         }
         const eBtn = e.target.closest('[data-end-room]');
         if (eBtn) return socket?.emit('admin_end_match', { code: eBtn.dataset.endRoom });
@@ -741,7 +795,6 @@
         const kBtn = e.target.closest('[data-kick-sid]');
         if (kBtn) return socket?.emit('admin_kick_player', { socketId: kBtn.dataset.kickSid });
       });
-
       document.getElementById('admUsersBody').addEventListener('click', (e) => {
         const editBtn = e.target.closest('[data-edit-user]');
         if (editBtn) {
@@ -762,33 +815,22 @@
         const delBtn = e.target.closest('[data-del-user]');
         if (delBtn) return socket?.emit('admin_delete_user', { targetKey: delBtn.dataset.delUser });
       });
-
       document.getElementById('admSaveUserBtn').onclick = () => {
         if (!editingUserKey) return;
         const wins = Number(document.getElementById('admEditWins').value || 0);
         const draws = Number(document.getElementById('admEditDraws').value || 0);
         const losses = Number(document.getElementById('admEditLosses').value || 0);
         const played = Math.max(Number(document.getElementById('admEditPlayed').value || 0), wins + draws + losses);
-        socket?.emit('admin_update_user', {
-          targetKey: editingUserKey,
-          username: document.getElementById('admEditName').value,
-          role: document.getElementById('admEditRole').value,
-          stats: { played, wins, draws, losses, goalsFor: 0, goalsAgainst: 0 }
-        });
-        editingUserKey = null;
-        document.getElementById('admEditCard').classList.add('hidden-panel');
+        socket?.emit('admin_update_user', { targetKey: editingUserKey, username: document.getElementById('admEditName').value, role: document.getElementById('admEditRole').value, stats: { played, wins, draws, losses, goalsFor: 0, goalsAgainst: 0 } });
+        editingUserKey = null; document.getElementById('admEditCard').classList.add('hidden-panel');
       };
-      document.getElementById('admCancelEditBtn').onclick = () => {
-        editingUserKey = null;
-        document.getElementById('admEditCard').classList.add('hidden-panel');
-      };
+      document.getElementById('admCancelEditBtn').onclick = () => { editingUserKey = null; document.getElementById('admEditCard').classList.add('hidden-panel'); };
 
       document.getElementById('rematchBtn').onclick = () => {
         if (mode === 'ai') { startAiMatch(); return; }
         if (rematchSent) return;
         rematchSent = true; rematchState[mySide] = true; updateRematchUI(); socket?.emit('request_rematch');
       };
-
       document.getElementById('chatForm').onsubmit = (e) => {
         e.preventDefault(); const inp = document.getElementById('chatInput'), txt = inp.value.trim();
         if (!txt) return; inp.value = '';
@@ -799,31 +841,28 @@
         const txt = btn.dataset.msg;
         if (onlineRoom && socket) socket.emit('chat_message', txt); else appendChat({ side: mySide, name: currentProfile?.username || 'Sen', text: txt });
       });
-
       document.getElementById('btnPower').onclick = () => useSkill('power');
       document.getElementById('btnFreeze').onclick = () => useSkill('freeze');
       document.getElementById('btnGiant').onclick = () => useSkill('giant');
 
       function bindHoldButton(id, keyName) {
-        const btn = document.getElementById(id);
-        if (!btn) return;
+        const btn = document.getElementById(id); if (!btn) return;
         const press = (e) => { e.preventDefault(); btn.setPointerCapture?.(e.pointerId); keys[keyName] = true; btn.classList.add('pressed'); };
         const release = (e) => { e.preventDefault(); keys[keyName] = false; btn.classList.remove('pressed'); };
         btn.addEventListener('pointerdown', press); btn.addEventListener('pointerup', release);
         btn.addEventListener('pointercancel', release); btn.addEventListener('lostpointercapture', release);
       }
-      bindHoldButton('btnLeft', 'left'); bindHoldButton('btnRight', 'right');
-      bindHoldButton('btnJump', 'jump'); bindHoldButton('btnKick', 'kick');
+      bindHoldButton('btnLeft', 'left'); bindHoldButton('btnRight', 'right'); bindHoldButton('btnJump', 'jump'); bindHoldButton('btnKick', 'kick');
 
       if (socket) {
         socket.on('connect', () => {
-          const savedAuth = localStorage.getItem('kt_v2_token');
+          const savedAuth = localStorage.getItem(TOKEN_KEY);
           if (savedAuth) socket.emit('auth_resume', { token: savedAuth });
           document.getElementById('statusText').textContent = 'Sunucuya bağlandı.';
         });
         socket.on('auth_result', (res) => {
-          if (res.ok && res.token) localStorage.setItem('kt_v2_token', res.token);
-          else if (!res.ok && !res.silent) localStorage.removeItem('kt_v2_token');
+          if (res.ok && res.token) localStorage.setItem(TOKEN_KEY, res.token);
+          else if (!res.ok && !res.silent) localStorage.removeItem(TOKEN_KEY);
           if (res.message) document.getElementById('authStatus').textContent = res.message;
           renderProfile(res.ok ? res.profile : null);
         });
