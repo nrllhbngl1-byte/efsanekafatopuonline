@@ -12,7 +12,6 @@ const io = new Server(server, { cors: { origin: '*' } });
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_DIR = path.join(__dirname, 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
-const ADMIN_SESSIONS_FILE = path.join(DATA_DIR, 'admin_sessions.json');
 
 fs.mkdirSync(PUBLIC_DIR, { recursive: true });
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -29,20 +28,6 @@ app.get('/javascript.js', (req, res) => {
 });
 
 const MATCH_SECONDS = 60;
-const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
-
-const ADMIN_USER = String(process.env.ADMIN_USER || 'admin').trim();
-const ADMIN_PASS_ENV = String(process.env.ADMIN_PASS || '').trim();
-const ADMIN_PASS_HASH_ENV = String(process.env.ADMIN_PASS_HASH || '').trim();
-const ADMIN_SESSION_SECRET = String(
-  process.env.ADMIN_SESSION_SECRET ||
-  crypto.randomBytes(32).toString('hex')
-).trim();
-
-const ADMIN_RUNTIME_SALT = crypto.randomBytes(16).toString('hex');
-const ADMIN_RUNTIME_HASH = ADMIN_PASS_ENV
-  ? crypto.scryptSync(ADMIN_PASS_ENV, ADMIN_RUNTIME_SALT, 64)
-  : null;
 
 const rooms = new Map();
 const matchQueue = [];
@@ -69,21 +54,6 @@ function saveJsonSafe(filePath, data) {
 let usersDb = loadJsonSafe(USERS_FILE, {});
 function saveUsers() { saveJsonSafe(USERS_FILE, usersDb); }
 
-function loadAdminSessions() {
-  const raw = loadJsonSafe(ADMIN_SESSIONS_FILE, {});
-  const now = Date.now();
-  const cleaned = {};
-  for (const [token, entry] of Object.entries(raw)) {
-    if (entry && typeof entry.exp === 'number' && entry.exp > now && entry.user) {
-      cleaned[token] = entry;
-    }
-  }
-  return cleaned;
-}
-
-let adminSessionsDb = loadAdminSessions();
-function saveAdminSessions() { saveJsonSafe(ADMIN_SESSIONS_FILE, adminSessionsDb); }
-
 function normalizeUsername(raw) {
   return String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 16);
 }
@@ -101,146 +71,6 @@ function verifyPassword(password, stored) {
   const testBuf = crypto.scryptSync(String(password || ''), salt, keyBuf.length || 64);
   if (keyBuf.length !== testBuf.length) return false;
   return crypto.timingSafeEqual(keyBuf, testBuf);
-}
-
-function verifyAdminCredentials(username, password) {
-  const u = String(username || '').trim().toLowerCase();
-  const p = String(password || '').trim();
-  if (!u || !p || u !== ADMIN_USER.toLowerCase()) return false;
-
-  if (ADMIN_PASS_HASH_ENV) {
-    return verifyPassword(p, ADMIN_PASS_HASH_ENV);
-  }
-  if (ADMIN_RUNTIME_HASH) {
-    const testBuf = crypto.scryptSync(p, ADMIN_RUNTIME_SALT, ADMIN_RUNTIME_HASH.length);
-    if (testBuf.length !== ADMIN_RUNTIME_HASH.length) return false;
-    return crypto.timingSafeEqual(testBuf, ADMIN_RUNTIME_HASH);
-  }
-  return false;
-}
-
-function signAdminToken(payloadB64) {
-  return crypto.createHmac('sha256', ADMIN_SESSION_SECRET).update(payloadB64).digest('hex');
-}
-
-function issueAdminSessionToken(username) {
-  const exp = Date.now() + ADMIN_SESSION_TTL_MS;
-  const nonce = crypto.randomBytes(12).toString('hex');
-  const payloadB64 = Buffer.from(JSON.stringify({ u: username, exp, n: nonce })).toString('base64url');
-  const token = `${payloadB64}.${signAdminToken(payloadB64)}`;
-  adminSessionsDb[token] = { user: username, exp, createdAt: Date.now() };
-  saveAdminSessions();
-  return token;
-}
-
-function verifyAndTouchAdminToken(token) {
-  const raw = String(token || '').trim();
-  if (!raw || !raw.includes('.')) return null;
-  const [payloadB64, sig] = raw.split('.');
-  if (!payloadB64 || !sig) return null;
-
-  const expectedSig = signAdminToken(payloadB64);
-  const sigBuf = Buffer.from(sig, 'utf8');
-  const expBuf = Buffer.from(expectedSig, 'utf8');
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
-
-  let payload;
-  try {
-    payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
-  } catch (_) {
-    return null;
-  }
-
-  const now = Date.now();
-  if (!payload || typeof payload.exp !== 'number' || payload.exp <= now) {
-    delete adminSessionsDb[raw];
-    saveAdminSessions();
-    return null;
-  }
-
-  const stored = adminSessionsDb[raw];
-  const username = String(stored?.user || payload.u || ADMIN_USER);
-  if (username.toLowerCase() !== ADMIN_USER.toLowerCase()) return null;
-
-  if (!stored) {
-    adminSessionsDb[raw] = { user: username, exp: payload.exp, createdAt: now };
-    saveAdminSessions();
-  }
-  return { username, exp: payload.exp };
-}
-
-function isAdminSocket(socket) {
-  const token = socket.data?.adminToken;
-  if (!token) return false;
-  const session = verifyAndTouchAdminToken(token);
-  if (!session) {
-    socket.data.adminToken = null;
-    socket.data.isAdmin = false;
-    return false;
-  }
-  return true;
-}
-
-function getAdminSessionId(token) {
-  return crypto.createHash('sha256').update(String(token || '')).digest('hex').slice(0, 12);
-}
-
-function buildAdminSessionsList(currentToken = '') {
-  const now = Date.now();
-  const activeByToken = new Map();
-  for (const s of io.sockets.sockets.values()) {
-    const t = s.data?.adminToken;
-    if (t) activeByToken.set(t, (activeByToken.get(t) || 0) + 1);
-  }
-
-  const sessions = [];
-  let changed = false;
-  for (const [token, entry] of Object.entries(adminSessionsDb)) {
-    if (!entry || typeof entry.exp !== 'number' || entry.exp <= now) {
-      delete adminSessionsDb[token];
-      changed = true;
-      continue;
-    }
-    sessions.push({
-      sessionId: getAdminSessionId(token),
-      user: entry.user || ADMIN_USER,
-      createdAt: entry.createdAt || null,
-      expiresAt: entry.exp,
-      isCurrent: Boolean(currentToken && token === currentToken),
-      activeSockets: activeByToken.get(token) || 0
-    });
-  }
-  if (changed) saveAdminSessions();
-  return sessions.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-}
-
-function buildAdminSnapshot(currentToken = '') {
-  const activeRooms = Array.from(rooms.values()).map((room) => ({
-    code: room.code,
-    started: Boolean(room.started),
-    finished: Boolean(room.finished),
-    score: room.score,
-    timeLeft: room.timeLeft,
-    players: ['p1', 'p2']
-      .filter((side) => room.players[side])
-      .map((side) => ({ side, name: room.players[side].name, ready: Boolean(room.ready[side]) }))
-  }));
-
-  return {
-    serverTime: new Date().toISOString(),
-    connectedSockets: io.sockets.sockets.size,
-    queueSize: matchQueue.length,
-    queue: matchQueue.map((q, idx) => ({ position: idx + 1, name: q.name, accountKey: q.accountKey || null })),
-    rooms: activeRooms,
-    totalUsers: Object.keys(usersDb).length,
-    sessions: buildAdminSessionsList(currentToken)
-  };
-}
-
-function emitAdminSnapshot(target, currentToken = '') {
-  const payload = buildAdminSnapshot(currentToken);
-  target.emit('admin_snapshot', payload);
-  target.emit('admin_sessions_data', { sessions: payload.sessions });
 }
 
 function buildProfile(key) {
@@ -385,69 +215,9 @@ function cleanupRoomMembership(socket) {
 }
 
 io.on('connection', (socket) => {
-  socket.data = { roomCode: null, side: null, authToken: null, adminToken: null, isAdmin: false };
+  socket.data = { roomCode: null, side: null, authToken: null };
   emitQueueStatus(socket);
   emitLeaderboard(socket);
-
-  socket.on('admin_resume', ({ token } = {}) => {
-    const raw = String(token || '').trim();
-    const session = verifyAndTouchAdminToken(raw);
-    if (!session) {
-      socket.data.adminToken = null; socket.data.isAdmin = false;
-      return socket.emit('admin_auth', { ok: false, silent: true });
-    }
-    socket.data.adminToken = raw; socket.data.isAdmin = true;
-    socket.emit('admin_auth', { ok: true, username: session.username, token: raw, silent: true, message: 'Admin oturumu geri yüklendi.' });
-    emitAdminSnapshot(socket, raw);
-  });
-
-  socket.on('admin_login', ({ username, password } = {}) => {
-    if (!verifyAdminCredentials(username, password)) {
-      return socket.emit('admin_auth', { ok: false, message: 'Admin kullanıcı adı veya şifre hatalı.' });
-    }
-    const token = issueAdminSessionToken(ADMIN_USER);
-    socket.data.adminToken = token; socket.data.isAdmin = true;
-    socket.emit('admin_auth', { ok: true, username: ADMIN_USER, token, message: 'Admin oturumu açıldı.' });
-    emitAdminSnapshot(socket, token);
-  });
-
-  socket.on('admin_logout', () => {
-    const token = socket.data?.adminToken;
-    if (token && adminSessionsDb[token]) { delete adminSessionsDb[token]; saveAdminSessions(); }
-    socket.data.adminToken = null; socket.data.isAdmin = false;
-    socket.emit('admin_auth', { ok: false, message: 'Admin çıkışı yapıldı.' });
-  });
-
-  socket.on('admin_get_snapshot', () => {
-    if (!isAdminSocket(socket)) return socket.emit('admin_auth', { ok: false, message: 'Admin oturumu gerekli.' });
-    emitAdminSnapshot(socket, socket.data.adminToken);
-  });
-
-  socket.on('admin_list_sessions', () => {
-    if (!isAdminSocket(socket)) return socket.emit('admin_auth', { ok: false, message: 'Admin oturumu gerekli.' });
-    socket.emit('admin_sessions_data', { sessions: buildAdminSessionsList(socket.data.adminToken) });
-  });
-
-  socket.on('admin_revoke_session', ({ sessionId, token } = {}) => {
-    if (!isAdminSocket(socket)) return socket.emit('admin_auth', { ok: false, message: 'Admin oturumu gerekli.' });
-    let targetToken = String(token || '').trim();
-    if (!targetToken && sessionId) {
-      targetToken = Object.keys(adminSessionsDb).find((t) => getAdminSessionId(t) === String(sessionId).trim()) || '';
-    }
-    if (!targetToken || !adminSessionsDb[targetToken]) {
-      return socket.emit('admin_sessions_data', { ok: false, message: 'Oturum bulunamadı.', sessions: buildAdminSessionsList(socket.data.adminToken) });
-    }
-    const revokedCurrent = targetToken === socket.data.adminToken;
-    delete adminSessionsDb[targetToken];
-    saveAdminSessions();
-    for (const s of io.sockets.sockets.values()) {
-      if (s.data?.adminToken === targetToken) {
-        s.data.adminToken = null; s.data.isAdmin = false;
-        s.emit('admin_auth', { ok: false, message: 'Admin oturumunuz sonlandırıldı.' });
-      }
-    }
-    if (!revokedCurrent) emitAdminSnapshot(socket, socket.data.adminToken);
-  });
 
   socket.on('auth_register', ({ username, password } = {}) => {
     const clean = normalizeUsername(username), pass = String(password || '');
