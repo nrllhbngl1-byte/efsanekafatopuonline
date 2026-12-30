@@ -10,7 +10,7 @@
   <style>
     :root {
       --bg-dark: #090d16;
-      --panel: rgba(15, 23, 42, 0.84);
+      --panel: rgba(15, 23, 42, 0.86);
       --border: rgba(255, 255, 255, 0.14);
       --accent: #dc2626;
       --accent-glow: rgba(220, 38, 38, 0.45);
@@ -52,7 +52,6 @@
       align-items: center;
       gap: 10px;
       font-weight: 900;
-      letter-spacing: 0.4px;
       font-size: 1.05rem;
     }
     .brand-dot {
@@ -68,7 +67,7 @@
       border-radius: 11px;
       border: 1px solid var(--border);
       color: var(--text);
-      background: rgba(30, 41, 59, 0.85);
+      background: rgba(30, 41, 59, 0.88);
       padding: 9px 13px;
       font-size: 0.86rem;
       font-weight: 600;
@@ -82,18 +81,9 @@
     }
     button:hover:not(:disabled) { transform: translateY(-1px); }
     button:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
-    button.ghost {
-      background: rgba(30, 41, 59, 0.78);
-      box-shadow: none;
-    }
-    button.ready {
-      background: linear-gradient(135deg, #16a34a, #15803d);
-    }
-    .game-workspace {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
+    button.ghost { background: rgba(30, 41, 59, 0.8); box-shadow: none; }
+    button.ready { background: linear-gradient(135deg, #16a34a, #15803d); }
+    .game-workspace { display: flex; flex-direction: column; gap: 12px; }
     .hud-bar {
       display: grid;
       grid-template-columns: 1fr auto 1fr;
@@ -112,15 +102,12 @@
       gap: 10px;
       padding: 6px 16px;
       border-radius: 12px;
-      background: rgba(2, 6, 23, 0.85);
+      background: rgba(2, 6, 23, 0.88);
       border: 1px solid rgba(255, 255, 255, 0.2);
       font-size: 1.35rem;
       font-weight: 900;
     }
-    .score-box.goal-flash {
-      animation: goalPulse 0.6s ease 3;
-      border-color: #fb923c;
-    }
+    .score-box.goal-flash { animation: goalPulse 0.6s ease 3; border-color: #fb923c; }
     @keyframes goalPulse {
       0%, 100% { transform: scale(1); }
       50% { transform: scale(1.1); box-shadow: 0 0 24px rgba(251, 146, 60, 0.75); }
@@ -141,41 +128,31 @@
       background: #0f172a;
       box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
     }
-    canvas#c {
-      display: block;
-      width: 100%;
-      height: auto;
-      aspect-ratio: 960 / 520;
+    canvas#c { display: block; width: 100%; height: auto; aspect-ratio: 960 / 520; }
+    .goal-badge, .toast {
+      position: absolute;
+      left: 50%;
+      pointer-events: none;
+      border-radius: 999px;
+      font-weight: 800;
+      opacity: 0;
+      transition: all 0.22s ease;
     }
     .goal-badge {
-      position: absolute;
       top: 18px;
-      left: 50%;
       transform: translateX(-50%) translateY(-16px);
-      opacity: 0;
-      pointer-events: none;
       padding: 8px 20px;
-      border-radius: 999px;
-      font-weight: 900;
       background: linear-gradient(135deg, #dc2626, #f97316);
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-      transition: all 0.25s ease;
     }
     .goal-badge.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     .toast {
-      position: absolute;
       bottom: 18px;
-      left: 50%;
       transform: translateX(-50%) translateY(12px);
-      opacity: 0;
-      pointer-events: none;
       padding: 7px 18px;
-      border-radius: 999px;
-      font-weight: 800;
       font-size: 0.88rem;
-      background: rgba(15, 23, 42, 0.92);
+      background: rgba(15, 23, 42, 0.94);
       border: 1px solid rgba(255, 255, 255, 0.25);
-      transition: all 0.2s ease;
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     .overlay {
@@ -193,7 +170,7 @@
       width: min(560px, 100%);
       padding: 20px;
       border-radius: 18px;
-      background: rgba(15, 23, 42, 0.95);
+      background: rgba(15, 23, 42, 0.96);
       border: 1px solid rgba(255, 255, 255, 0.18);
       display: flex;
       flex-direction: column;
@@ -203,7 +180,7 @@
     .panel-box {
       padding: 14px;
       border-radius: 14px;
-      background: rgba(30, 41, 59, 0.55);
+      background: rgba(30, 41, 59, 0.56);
       border: 1px solid var(--border);
       display: flex;
       flex-direction: column;
@@ -211,37 +188,18 @@
     }
     .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .status { font-size: 0.85rem; color: var(--muted); }
-    .skills-row {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 10px;
-    }
-    .skill-btn {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      text-align: left;
-      padding: 10px 12px;
-    }
+    .skills-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .skill-btn { display: flex; flex-direction: column; gap: 5px; text-align: left; padding: 10px 12px; }
     .skill-top { display: flex; justify-content: space-between; font-size: 0.84rem; font-weight: 700; }
     .bar-track { height: 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.85); overflow: hidden; }
     .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #f97316, #fde047); transition: width 0.15s linear; }
     .skill-btn.ready { outline: 2px solid #4ade80; }
-    .controls-grid {
-      display: grid;
-      grid-template-columns: 1fr auto 1fr;
-      gap: 12px;
-      align-items: center;
-    }
+    .controls-grid { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; }
     .touch-group { display: flex; gap: 8px; }
     .touch-group.right { justify-content: flex-end; }
     .touch-btn { min-width: 68px; padding: 14px 12px; font-size: 1rem; user-select: none; }
     .touch-btn.pressed { transform: scale(0.95); filter: brightness(1.2); }
-    .bottom-grid {
-      display: grid;
-      grid-template-columns: 1.2fr 1fr;
-      gap: 12px;
-    }
+    .bottom-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px; }
     .chat-log {
       height: 140px;
       overflow-y: auto;
@@ -258,9 +216,8 @@
     .chat-row strong.p2 { color: #38bdf8; }
     .chat-form { display: flex; gap: 8px; }
     .chat-form input { flex: 1; }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chips, .rematch-badges { display: flex; flex-wrap: wrap; gap: 6px; }
     .chip { padding: 5px 10px; font-size: 0.78rem; }
-    .rematch-badges { display: flex; flex-wrap: wrap; gap: 8px; }
     .badge { padding: 6px 10px; border-radius: 10px; background: rgba(15, 23, 42, 0.8); font-size: 0.82rem; }
     .badge.accepted { border: 1px solid #4ade80; color: #86efac; }
     .modal {
@@ -275,9 +232,7 @@
     }
     .modal.show { display: flex; }
     .modal-card {
-      width: min(640px, 100%);
-      max-height: 86vh;
-      overflow-y: auto;
+      width: min(520px, 100%);
       padding: 18px;
       border-radius: 18px;
       background: #0f172a;
@@ -287,19 +242,10 @@
       gap: 12px;
     }
     .modal-head { display: flex; justify-content: space-between; align-items: center; }
-    .modal-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-    .kpi { padding: 10px; border-radius: 12px; background: rgba(30, 41, 59, 0.7); text-align: center; }
-    .kpi strong { display: block; font-size: 1.15rem; }
     table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
     th, td { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; }
-    .pill-win { color: #4ade80; font-weight: 700; }
-    .pill-loss { color: #f87171; font-weight: 700; }
-    .pill-draw { color: #facc15; font-weight: 700; }
-    .me-row { background: rgba(220, 38, 38, 0.16); }
     @media (max-width: 780px) {
-      .bottom-grid, .skills-row, .kpi-grid { grid-template-columns: 1fr; }
-      .controls-grid { grid-template-columns: 1fr; }
+      .bottom-grid, .skills-row, .controls-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -318,19 +264,13 @@
 
     <main id="gameWorkspace" class="game-workspace">
       <section class="hud-bar">
-        <div class="player-tag">
-          <span>🔴</span>
-          <span id="p1Name">Oyuncu</span>
-        </div>
+        <div class="player-tag"><span>🔴</span><span id="p1Name">Oyuncu</span></div>
         <div id="scoreBox" class="score-box">
           <span id="s1">0</span>
           <span id="clock" class="clock-pill">60s</span>
           <span id="s2">0</span>
         </div>
-        <div class="player-tag right">
-          <span id="p2Name">Rakip</span>
-          <span>🔵</span>
-        </div>
+        <div class="player-tag right"><span id="p2Name">Rakip</span><span>🔵</span></div>
       </section>
 
       <section class="stage">
@@ -447,10 +387,7 @@
             <input id="lbSearch" type="text" placeholder="Oyuncu ara..." style="flex:1;" />
             <button id="lbClearBtn" type="button" class="ghost">Temizle</button>
           </div>
-          <div class="row-actions">
-            <span id="lbTotalBadge" class="badge">Kayıtlı: 0</span>
-            <span id="lbMyRankBadge" class="badge">Sıran: —</span>
-          </div>
+          <span id="lbTotalBadge" class="badge">Kayıtlı: 0</span>
           <table>
             <thead>
               <tr><th>#</th><th>Oyuncu</th><th>Puan</th><th>G/B/M</th><th>AV</th></tr>
@@ -467,45 +404,14 @@
   <div id="profileModal" class="modal" aria-hidden="true">
     <div class="modal-card">
       <div class="modal-head">
-        <strong id="userTitle">Misafir Oyuncu</strong>
+        <strong id="userTitle">Oyuncu</strong>
         <button id="closeModalBtn" type="button" class="ghost">✕</button>
       </div>
-      <div id="modalTabs" class="modal-tabs">
-        <button id="tabProfileBtn" type="button">Profil</button>
-        <button id="tabLbBtn" type="button" class="ghost">Sıralama</button>
-        <button id="tabAdminBtn" type="button" class="ghost hidden-panel">Admin</button>
-      </div>
-
-      <div id="profilePanel" class="panel-box">
-        <div class="kpi-grid">
-          <div class="kpi"><span class="status">Maç</span><strong id="kPlayed">0</strong></div>
-          <div class="kpi"><span class="status">Galibiyet</span><strong id="kWins">0</strong></div>
-          <div class="kpi"><span class="status">Puan</span><strong id="kPoints">0</strong></div>
-          <div class="kpi"><span class="status">Gol</span><strong id="kGoals">0-0</strong></div>
-        </div>
-        <table>
-          <thead>
-            <tr><th>Rakip</th><th>Skor</th><th>Sonuç</th></tr>
-          </thead>
-          <tbody id="historyBody">
-            <tr><td colspan="3" class="status">Henüz maç yok.</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div id="lbPanel" class="panel-box hidden-panel">
-        <div class="status">Canlı sıralama yukarıdaki tabloyla senkronize çalışır.</div>
-      </div>
-
-      <div id="adminPanel" class="panel-box hidden-panel">
-        <div class="kpi-grid">
-          <div class="kpi"><span class="status">Canlı</span><strong id="admLive">0</strong></div>
-          <div class="kpi"><span class="status">Oturum</span><strong id="admSessions">0</strong></div>
-          <div class="kpi"><span class="status">Odalar</span><strong id="admRooms">0</strong></div>
-          <div class="kpi"><span class="status">Kayıtlı</span><strong id="admUsers">0</strong></div>
-        </div>
-        <div class="status">Engelli: <strong id="admBanned">0</strong></div>
-      </div>
+      <form id="nickForm" class="chat-form">
+        <input id="nickInput" type="text" maxlength="16" placeholder="Yeni takma ad..." />
+        <button type="submit">Kaydet</button>
+      </form>
+      <div class="status">Takma ad tarayıcıda saklanır ve eşleşmelerde kullanılır.</div>
     </div>
   </div>
 
