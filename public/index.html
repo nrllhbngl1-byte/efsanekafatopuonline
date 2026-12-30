@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Efsane Kafa Topu V3 — Ücretsiz Üyelik & Online 1v1 Arena</title>
+  <title>Efsane Kafa Topu V3 — Anasayfa Kayıt, Online Eşleşme & Arena</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
@@ -12,7 +12,7 @@
       --red: #dc2626;
       --red-bright: #ff3b5c;
       --white: #f8fafc;
-      --glass: rgba(15, 23, 42, 0.82);
+      --glass: rgba(15, 23, 42, 0.8);
       --glass-strong: rgba(9, 14, 28, 0.97);
       --border: rgba(255, 255, 255, 0.18);
       --muted: #cbd5e1;
@@ -20,64 +20,51 @@
     }
     * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
     body {
-      margin: 0; min-height: 100vh; padding: 20px 14px 40px;
+      margin: 0; min-height: 100vh; padding: 18px 14px 36px;
       display: flex; flex-direction: column; align-items: center; gap: 14px;
       color: var(--white); font-family: 'Poppins', system-ui, -apple-system, sans-serif;
       background:
-        radial-gradient(circle at 12% 8%, rgba(220, 38, 38, 0.4), transparent 44%),
-        radial-gradient(circle at 88% 12%, rgba(255, 59, 92, 0.18), transparent 42%),
+        radial-gradient(circle at 12% 6%, rgba(220, 38, 38, 0.4), transparent 44%),
+        radial-gradient(circle at 88% 10%, rgba(248, 250, 252, 0.14), transparent 42%),
         #070b14;
     }
     .glass {
       width: min(980px, 100%); background: var(--glass);
       backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-      border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 22px 52px rgba(0, 0, 0, 0.48);
+      border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 20px 48px rgba(0, 0, 0, 0.46);
     }
     .hidden-panel { display: none !important; }
 
-    /* Anasayfa: Oyun Hakkında + Online Vurgusu + Kayıt/Giriş */
-    .home-gate {
-      padding: 26px 24px; display: flex; flex-direction: column; gap: 18px;
+    /* Anasayfa Kayıt Hero */
+    .home-hero {
+      padding: 22px; display: flex; flex-direction: column; gap: 16px;
       background: linear-gradient(155deg, rgba(220, 38, 38, 0.18), rgba(15, 23, 42, 0.9));
-      border-color: rgba(255, 59, 92, 0.42);
+      border-color: rgba(255, 59, 92, 0.4);
     }
-    .hero-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
-    .hero-title { margin: 0; font-size: clamp(26px, 4vw, 38px); font-weight: 900; letter-spacing: -0.02em; }
+    .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .hero-title { margin: 0; font-size: clamp(24px, 3.6vw, 34px); font-weight: 900; letter-spacing: -0.02em; }
     .hero-title span { color: var(--red-bright); }
-    .hero-lead { margin: 8px 0 0; font-size: 14px; line-height: 1.6; color: #e2e8f0; max-width: 720px; }
-    .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .badge-free { padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; background: var(--ok); color: #052e16; }
-    .badge-live { padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; background: rgba(220, 38, 38, 0.25); border: 1px solid rgba(255, 59, 92, 0.65); color: #fecdd3; }
-
-    .pitch-box {
-      padding: 15px 18px; border-radius: 16px;
-      background: rgba(2, 6, 23, 0.62); border: 1px solid rgba(255, 255, 255, 0.12);
-      display: flex; flex-direction: column; gap: 6px;
+    .hero-sub { margin: 6px 0 0; font-size: 13.5px; color: #e2e8f0; max-width: 680px; line-height: 1.55; }
+    .free-badge {
+      padding: 6px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 800;
+      color: #052e16; background: var(--ok); white-space: nowrap;
     }
-    .pitch-box strong { font-size: 14.5px; color: #fff; }
-    .pitch-box p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
-
-    .feature-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-    .feature-card {
-      padding: 14px; border-radius: 15px;
-      background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(255, 255, 255, 0.13);
-      display: flex; flex-direction: column; gap: 5px;
+    .hero-auth {
+      border: 1px solid rgba(255, 59, 92, 0.58);
+      background: rgba(9, 14, 28, 0.88);
+      border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
     }
-    .feature-card strong { font-size: 13px; color: #fff; }
-    .feature-card span { font-size: 12px; color: var(--muted); line-height: 1.48; }
-
-    .auth-panel {
-      padding: 18px; border-radius: 18px;
-      background: rgba(9, 14, 28, 0.92); border: 1px solid rgba(255, 59, 92, 0.58);
-      display: flex; flex-direction: column; gap: 12px;
-    }
-    .auth-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .auth-note { margin: 0; font-size: 12.5px; color: #e2e8f0; line-height: 1.55; }
+    .hero-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .auth-desc { margin: 0; font-size: 12.5px; line-height: 1.55; color: #e2e8f0; }
     .seg-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .seg-btn { padding: 10px 12px; border-radius: 11px; font-size: 13px; font-weight: 800; }
+    .seg-btn { padding: 9px 12px; border-radius: 11px; font-size: 12.5px; font-weight: 800; }
+    .member-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding: 14px 16px; border-radius: 16px;
+      background: rgba(22, 101, 52, 0.24); border: 1px solid rgba(134, 239, 172, 0.45);
+    }
 
-    /* Oyun Alanı (Yalnızca giriş sonrası görünür) */
-    .game-workspace { width: min(980px, 100%); display: flex; flex-direction: column; gap: 12px; }
+    /* HUD */
     .hud { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 11px 18px; }
     .side { display: flex; align-items: center; gap: 8px; font-weight: 800; }
     .side.right { justify-content: flex-end; }
@@ -103,6 +90,7 @@
     .pill { padding: 7px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; background: rgba(255, 255, 255, 0.12); border: 1px solid var(--border); color: #fff; cursor: pointer; }
     .pill.active { background: linear-gradient(135deg, #dc2626, #ff3b5c); border-color: #fff; }
 
+    /* Yetenekler */
     .skills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 10px 14px; }
     .skill { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px; padding: 8px 10px; }
     .skill-top { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
@@ -111,7 +99,8 @@
     .skill button { margin-top: 6px; width: 100%; padding: 6px; border: 0; border-radius: 8px; font-size: 11px; font-weight: 800; color: #fff; background: rgba(255, 255, 255, 0.15); cursor: pointer; }
     .skill button.ready { background: var(--red-bright); box-shadow: 0 0 16px rgba(255, 59, 92, 0.7); }
 
-    .stage { position: relative; width: 100%; aspect-ratio: 960 / 520; z-index: 2; }
+    /* Saha & Overlay */
+    .stage { position: relative; width: min(980px, 100%); aspect-ratio: 960 / 520; z-index: 2; }
     canvas { width: 100%; height: 100%; display: block; border-radius: 20px; border: 1px solid var(--border); }
     .toast { position: absolute; top: 16%; left: 50%; transform: translate(-50%, -50%) scale(0.92); padding: 10px 24px; border-radius: 999px; background: linear-gradient(135deg, #dc2626, #991b1b); border: 2px solid #fff; font-weight: 900; font-size: 24px; opacity: 0; pointer-events: none; transition: 0.18s ease; }
     .toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
@@ -123,8 +112,8 @@
 
     .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    input, select, button { padding: 10px 13px; border-radius: 11px; border: 1px solid var(--border); font-weight: 700; font-size: 13px; font-family: inherit; }
-    input, select { flex: 1; min-width: 140px; background: rgba(15, 23, 42, 0.94); color: #fff; }
+    input, select, button { padding: 9px 12px; border-radius: 11px; border: 1px solid var(--border); font-weight: 700; font-size: 13px; font-family: inherit; }
+    input, select { flex: 1; min-width: 120px; background: rgba(15, 23, 42, 0.92); color: #fff; }
     input:focus, select:focus { outline: none; border-color: var(--red-bright); box-shadow: 0 0 0 3px rgba(255, 59, 92, 0.22); }
     button { background: linear-gradient(135deg, #dc2626, #ff3b5c); color: #fff; border-color: rgba(255, 255, 255, 0.45); cursor: pointer; transition: transform 0.14s ease; }
     button:hover:not(:disabled) { transform: translateY(-1px); }
@@ -138,7 +127,8 @@
     .rematch-badge.accepted { background: linear-gradient(135deg, #dc2626, #ff3b5c); border-color: #fff; }
     .status { font-size: 12px; color: var(--muted); min-height: 16px; }
 
-    .touch-pad { width: 100%; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; touch-action: none; }
+    /* Dokunmatik & Sohbet */
+    .touch-pad { width: min(980px, 100%); padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; touch-action: none; }
     .touch-group { display: flex; gap: 10px; }
     .touch-btn { min-width: 82px; padding: 13px 16px; border-radius: 14px; font-size: 14px; font-weight: 900; color: #fff; background: rgba(255, 255, 255, 0.12); border: 1px solid var(--border); touch-action: none; }
     .touch-btn.action { background: linear-gradient(135deg, #dc2626, #ff3b5c); border-color: rgba(255, 255, 255, 0.55); }
@@ -172,7 +162,6 @@
     .dot-off { color: #94a3b8; font-weight: 700; }
 
     @media (max-width: 780px) {
-      .feature-grid { grid-template-columns: repeat(2, 1fr); }
       .hud { grid-template-columns: 1fr; text-align: center; }
       .side, .side.right { justify-content: center; }
       .skills { grid-template-columns: 1fr; }
@@ -180,190 +169,173 @@
   </style>
 </head>
 <body>
-  <!-- ANASAYFA: GİRİŞ YAPILMADAN OYUN EKRANI GÖRÜNMEZ -->
-  <section class="glass home-gate" id="homeGate" aria-label="Efsane Kafa Topu V3 Anasayfa">
-    <div class="hero-header">
+  <!-- ANASAYFA: ÜCRETSİZ KAYIT OL / GİRİŞ KARTI -->
+  <section class="glass home-hero" id="homeSection" aria-label="Efsane Kafa Topu V3 Anasayfa">
+    <div class="hero-top">
       <div>
         <h1 class="hero-title">EFSANE KAFA TOPU <span>V3</span></h1>
-        <p class="hero-lead">
-          Hızlı refleks, özel yetenekler ve gerçek zamanlı <strong>online 1v1 eşleşme</strong> ile sahaya çık. Ücretsiz hesabını aç, puan topla ve Top 10 liderlikte adını zirveye yazdır.
+        <p class="hero-sub">
+          Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir. Üye ol, profilini ve liderlik sıranı koru, 60 saniyelik maçlarda yeteneklerini konuştur.
         </p>
       </div>
-      <div class="badges">
-        <span class="badge-free">100% ÜCRETSİZ</span>
-        <span class="badge-live">⚡ CANLI ONLINE 1v1</span>
-      </div>
+      <span class="free-badge">100% ÜCRETSİZ ÜYELİK</span>
     </div>
 
-    <div class="pitch-box">
-      <strong>Neden Üye Olmalısın?</strong>
-      <p>
-        Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir. Üyeliğin sayesinde rastgele online rakiplerle anlık odalarda kapışır, kafa üstü balonlarla sohbet eder, galibiyet/averaj istatistiklerini kalıcı olarak saklar ve rövanş maçlarında yerini alırsın.
-      </p>
-    </div>
-
-    <div class="feature-grid">
-      <div class="feature-card">
-        <strong>🌐 Online Eşleşme</strong>
-        <span>Tek tıkla kuyruğa gir, gerçek oyuncularla EQ kodlu odalarda ücretsiz maç yap.</span>
+    <div class="hero-auth" id="heroAuthCard">
+      <div class="hero-head">
+        <strong>Anasayfa Kayıt & Giriş Ekranı</strong>
+        <span class="stat-badge">Online Eşleşme İçin Üyelik</span>
       </div>
-      <div class="feature-card">
-        <strong>🔥 Özel Yetenekler</strong>
-        <span>Süper Şut (E), Dondur (Q) ve Uzayan Boy (R) ile son saniye gollerini kurtar.</span>
-      </div>
-      <div class="feature-card">
-        <strong>💬 Kafa Üstü Sohbet</strong>
-        <span>Hızlı tepki butonları ve mesajlar maç sırasında oyuncuların üstünde balona dönüşür.</span>
-      </div>
-      <div class="feature-card">
-        <strong>🏆 Kalıcı Kariyer</strong>
-        <span>Her maçın skoru, puanı ve geçmişi profiline işlenir; arama destekli liderlikte görünür.</span>
-      </div>
-    </div>
-
-    <div class="auth-panel" id="heroAuthCard">
-      <div class="auth-top">
-        <strong>Ücretsiz Kayıt Ol veya Giriş Yap</strong>
-        <span class="stat-badge">Oyun Ekranı Giriş Sonrası Açılır</span>
-      </div>
-      <p class="auth-note">
-        Oyun sahasına ve online eşleşme lobisine erişmek için üye olman gerekir. İlk kayıt olan kullanıcı otomatik admin yetkisi alır.
+      <p class="auth-desc">
+        Hemen ücretsiz hesap oluştur veya mevcut hesabınla giriş yap. İlk kayıt olan kullanıcı otomatik admin yetkisi alır.
       </p>
       <div class="seg-tabs">
         <button type="button" class="seg-btn" id="heroTabRegister">✨ Ücretsiz Kayıt Ol</button>
         <button type="button" class="seg-btn ghost" id="heroTabLogin">🔑 Giriş Yap</button>
       </div>
-      <div class="row">
+      <form class="row" id="heroAuthForm" novalidate>
         <input id="heroUser" maxlength="16" placeholder="Kullanıcı adı (en az 2 karakter)" autocomplete="username" />
         <input id="heroPass" type="password" maxlength="40" placeholder="Şifre (en az 4 karakter)" autocomplete="new-password" />
-        <button type="button" id="heroSubmitBtn">Ücretsiz Kayıt Ol ve Oyna</button>
+        <button type="submit" id="heroSubmitBtn">Ücretsiz Kayıt Ol ve Oyna</button>
+      </form>
+      <div class="status" id="heroAuthStatus">Üye olduktan sonra lobi açılır ve online rakip arayabilirsin.</div>
+    </div>
+
+    <div class="member-bar hidden-panel" id="heroLoggedCard">
+      <div>
+        <strong id="heroMemberName">—</strong>
+        <div class="status" style="min-height:0" id="heroMemberSub">Kayıtlı kullanıcı • Online eşleşme aktif</div>
       </div>
-      <div class="status" id="heroAuthStatus">Üyelik doğrulandığında oyun ekranı otomatik açılır.</div>
+      <div class="row">
+        <button type="button" id="enterGameBtn">🎮 Oyuna Giriş Yap</button>
+        <button type="button" class="danger mini" id="heroLogoutBtn">Çıkış</button>
+      </div>
     </div>
   </section>
 
-  <!-- OYUN EKRANI: YALNIZCA GİRİŞ YAPTIKTAN SONRA GÖRÜNÜR -->
-  <main class="game-workspace hidden-panel" id="gameWorkspace" aria-label="Oyun Ekranı">
-    <div class="glass hud">
-      <div class="side"><span class="tag">P1</span><span id="p1Name">Kırmızı</span></div>
-      <div class="hud-center">
-        <div class="hud-row">
-          <div class="scoreboard" id="scoreBox"><span id="s1">0</span><span class="clock" id="clock">60s</span><span id="s2">0</span></div>
-          <button type="button" class="pill" id="openProfileBtn">👤 Profil</button>
-          <button type="button" class="pill" id="openLobbyBtn">🎮 Lobi</button>
-          <button type="button" class="pill" id="heroLogoutBtn">Çıkış</button>
-        </div>
-        <div class="goal-badge" id="goalBadge">⚽ GOL</div>
-        <div class="stats-row">
-          <span class="stat-badge">🧱 Direk: <strong id="statPost">0</strong></span>
-          <span class="stat-badge">🔥 Süper Şut: <strong id="statSuper">0</strong></span>
-        </div>
+  <!-- OYUN HUD -->
+  <div class="glass hud">
+    <div class="side"><span class="tag">P1</span><span id="p1Name">Kırmızı</span></div>
+    <div class="hud-center">
+      <div class="hud-row">
+        <div class="scoreboard" id="scoreBox"><span id="s1">0</span><span class="clock" id="clock">60s</span><span id="s2">0</span></div>
+        <button type="button" class="pill" id="openProfileBtn">👤 Profil</button>
+        <button type="button" class="pill" id="openLobbyBtn">🎮 Lobi</button>
       </div>
-      <div class="side right"><span id="p2Name">AI Rakip</span><span class="tag blue">P2</span></div>
-    </div>
-
-    <div class="glass skills">
-      <div class="skill">
-        <div class="skill-top"><span>🔥 Süper Şut (E)</span><span id="pctPower">0%</span></div>
-        <div class="meter"><div class="fill" id="barPower"></div></div>
-        <button id="btnPower" type="button">SÜPER ŞUT KUR</button>
-      </div>
-      <div class="skill">
-        <div class="skill-top"><span>❄️ Dondur (Q)</span><span id="pctFreeze">0%</span></div>
-        <div class="meter"><div class="fill" id="barFreeze"></div></div>
-        <button id="btnFreeze" type="button">RAKİBİ DONDUR</button>
-      </div>
-      <div class="skill">
-        <div class="skill-top"><span>📏 Uzayan Boy (R)</span><span id="pctGiant">0%</span></div>
-        <div class="meter"><div class="fill" id="barGiant"></div></div>
-        <button id="btnGiant" type="button">BOY UZAT</button>
+      <div class="goal-badge" id="goalBadge">⚽ GOL</div>
+      <div class="stats-row">
+        <span class="stat-badge">🧱 Direk: <strong id="statPost">0</strong></span>
+        <span class="stat-badge">🔥 Süper Şut: <strong id="statSuper">0</strong></span>
       </div>
     </div>
+    <div class="side right"><span id="p2Name">AI Rakip</span><span class="tag blue">P2</span></div>
+  </div>
 
-    <div class="stage">
-      <canvas id="c" width="960" height="520"></canvas>
-      <div class="toast" id="toast">GOL!</div>
-      <div class="overlay" id="overlay">
-        <div class="glass panel">
-          <h2>MAÇ LOBİSİ <span>V3</span></h2>
-          <div class="mode-grid">
-            <button type="button" id="modeMatchBtn">⚡ Rastgele Eşleşme</button>
-            <button type="button" class="ghost" id="modeAiBtn">🤖 AI Mod</button>
-            <button type="button" class="ghost" id="modeInfoBtn">⌨️ Kontroller</button>
-          </div>
-          <div id="matchPanel" class="box-card">
-            <div class="row" style="justify-content:space-between;">
-              <strong id="queueText">Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.</strong>
-              <div class="row">
-                <button type="button" id="queueJoinBtn">Rakip Bul</button>
-                <button type="button" class="ghost" id="queueLeaveBtn" disabled>İptal</button>
-              </div>
-            </div>
+  <!-- YETENEKLER -->
+  <div class="glass skills">
+    <div class="skill">
+      <div class="skill-top"><span>🔥 Süper Şut (E)</span><span id="pctPower">0%</span></div>
+      <div class="meter"><div class="fill" id="barPower"></div></div>
+      <button id="btnPower" type="button">SÜPER ŞUT KUR</button>
+    </div>
+    <div class="skill">
+      <div class="skill-top"><span>❄️ Dondur (Q)</span><span id="pctFreeze">0%</span></div>
+      <div class="meter"><div class="fill" id="barFreeze"></div></div>
+      <button id="btnFreeze" type="button">RAKİBİ DONDUR</button>
+    </div>
+    <div class="skill">
+      <div class="skill-top"><span>📏 Uzayan Boy (R)</span><span id="pctGiant">0%</span></div>
+      <div class="meter"><div class="fill" id="barGiant"></div></div>
+      <button id="btnGiant" type="button">BOY UZAT</button>
+    </div>
+  </div>
+
+  <!-- SAHA -->
+  <div class="stage">
+    <canvas id="c" width="960" height="520"></canvas>
+    <div class="toast" id="toast">GOL!</div>
+    <div class="overlay" id="overlay">
+      <div class="glass panel">
+        <h2>MAÇ LOBİSİ <span>V3</span></h2>
+        <div class="mode-grid">
+          <button type="button" id="modeMatchBtn">⚡ Rastgele Eşleşme</button>
+          <button type="button" class="ghost" id="modeAiBtn">🤖 AI Mod</button>
+          <button type="button" class="ghost" id="modeInfoBtn">⌨️ Kontroller</button>
+        </div>
+        <div id="matchPanel" class="box-card">
+          <div class="row" style="justify-content:space-between;">
+            <strong id="queueText">Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.</strong>
             <div class="row">
-              <button type="button" class="ghost" id="readyBtn" disabled style="flex:1">Hazırım</button>
-              <button type="button" class="danger" id="leaveRoomBtn" disabled>Odadan Ayrıl</button>
+              <button type="button" id="queueJoinBtn">Kayıt Ol / Giriş</button>
+              <button type="button" class="ghost" id="queueLeaveBtn" disabled>İptal</button>
             </div>
           </div>
-          <div id="aiPanel" class="box-card hidden-panel">
-            <div class="row">
-              <select id="diff">
-                <option value="easy">AI: Kolay</option>
-                <option value="medium" selected>AI: Orta</option>
-                <option value="hard">AI: Zor</option>
-              </select>
-              <select id="duration">
-                <option value="45">45s</option>
-                <option value="60" selected>60s</option>
-                <option value="90">90s</option>
-              </select>
-              <button type="button" id="startAiBtn">AI Maçı Başlat</button>
-            </div>
+          <div class="row">
+            <button type="button" class="ghost" id="readyBtn" disabled style="flex:1">Hazırım</button>
+            <button type="button" class="danger" id="leaveRoomBtn" disabled>Odadan Ayrıl</button>
           </div>
-          <div id="infoPanel" class="box-card hidden-panel">
-            <div class="status">A/D veya ←/→: Hareket • W/↑: Zıpla • Space: Şut • E: Süper Şut • Q: Dondur • R: Dev Boy</div>
-          </div>
-          <div class="rematch-box hidden-panel" id="rematchBox">
-            <div class="row" style="justify-content:space-between;">
-              <span id="rematchText">Maç bitti! Rövanş ister misin?</span>
-              <button type="button" class="mini" id="rematchBtn">Rövanş İste</button>
-            </div>
-            <div class="status" id="rematchSummary">Özet — 🧱 Direk: 0 • 🔥 Süper Şut: 0</div>
-            <div class="rematch-badges">
-              <span class="rematch-badge" id="rematchP1">P1: ⏳ Bekleniyor</span>
-              <span class="rematch-badge" id="rematchP2">P2: ⏳ Bekleniyor</span>
-            </div>
-          </div>
-          <div class="status" id="statusText">Online eşleşme veya AI mod seçerek başla.</div>
         </div>
+        <div id="aiPanel" class="box-card hidden-panel">
+          <div class="row">
+            <select id="diff">
+              <option value="easy">AI: Kolay</option>
+              <option value="medium" selected>AI: Orta</option>
+              <option value="hard">AI: Zor</option>
+            </select>
+            <select id="duration">
+              <option value="45">45s</option>
+              <option value="60" selected>60s</option>
+              <option value="90">90s</option>
+            </select>
+            <button type="button" id="startAiBtn">AI Maçı Başlat</button>
+          </div>
+        </div>
+        <div id="infoPanel" class="box-card hidden-panel">
+          <div class="status">A/D veya ←/→: Hareket • W/↑: Zıpla • Space: Şut • E: Süper Şut • Q: Dondur • R: Dev Boy</div>
+        </div>
+        <div class="rematch-box hidden-panel" id="rematchBox">
+          <div class="row" style="justify-content:space-between;">
+            <span id="rematchText">Maç bitti! Rövanş ister misin?</span>
+            <button type="button" class="mini" id="rematchBtn">Rövanş İste</button>
+          </div>
+          <div class="status" id="rematchSummary">Özet — 🧱 Direk: 0 • 🔥 Süper Şut: 0</div>
+          <div class="rematch-badges">
+            <span class="rematch-badge" id="rematchP1">P1: ⏳ Bekleniyor</span>
+            <span class="rematch-badge" id="rematchP2">P2: ⏳ Bekleniyor</span>
+          </div>
+        </div>
+        <div class="status" id="statusText">Ücretsiz kayıt ol, rakibinle eşleş ve hemen oyna.</div>
       </div>
     </div>
+  </div>
 
-    <div class="glass touch-pad" id="touchPad" aria-label="Oyun Kontrolleri">
-      <div class="touch-group">
-        <button type="button" class="touch-btn" id="btnLeft">← Sol</button>
-        <button type="button" class="touch-btn" id="btnRight">→ Sağ</button>
-      </div>
-      <div class="touch-group">
-        <button type="button" class="touch-btn action" id="btnJump">↑ Zıpla</button>
-        <button type="button" class="touch-btn action" id="btnKick">⚽ Vur</button>
-      </div>
+  <!-- DOKUNMATİK KONTROLLER -->
+  <div class="glass touch-pad" id="touchPad" aria-label="Oyun Kontrolleri">
+    <div class="touch-group">
+      <button type="button" class="touch-btn" id="btnLeft">← Sol</button>
+      <button type="button" class="touch-btn" id="btnRight">→ Sağ</button>
     </div>
+    <div class="touch-group">
+      <button type="button" class="touch-btn action" id="btnJump">↑ Zıpla</button>
+      <button type="button" class="touch-btn action" id="btnKick">⚽ Vur</button>
+    </div>
+  </div>
 
-    <div class="glass chat-box">
-      <div class="chat-log" id="chatLog"><div class="chat-row">Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.</div></div>
-      <div class="chips" id="quickChips">
-        <button type="button" class="chip" data-msg="⚽ GOL!">⚽ GOL!</button>
-        <button type="button" class="chip" data-msg="🔥 Süper Şut!">🔥 Süper Şut!</button>
-        <button type="button" class="chip" data-msg="❄️ Buz!">❄️ Buz!</button>
-        <button type="button" class="chip" data-msg="🧱 Direk!">🧱 Direk!</button>
-        <button type="button" class="chip" data-msg="gg">gg</button>
-      </div>
-      <form class="row" id="chatForm">
-        <input id="chatInput" maxlength="140" placeholder="Oda sohbetine mesaj yaz..." autocomplete="off" />
-        <button type="submit" class="mini">Gönder</button>
-      </form>
+  <!-- ODA SOHBETİ -->
+  <div class="glass chat-box">
+    <div class="chat-log" id="chatLog"><div class="chat-row">Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.</div></div>
+    <div class="chips" id="quickChips">
+      <button type="button" class="chip" data-msg="⚽ GOL!">⚽ GOL!</button>
+      <button type="button" class="chip" data-msg="🔥 Süper Şut!">🔥 Süper Şut!</button>
+      <button type="button" class="chip" data-msg="❄️ Buz!">❄️ Buz!</button>
+      <button type="button" class="chip" data-msg="🧱 Direk!">🧱 Direk!</button>
+      <button type="button" class="chip" data-msg="gg">gg</button>
     </div>
-  </main>
+    <form class="row" id="chatForm">
+      <input id="chatInput" maxlength="140" placeholder="Oda sohbetine mesaj yaz..." autocomplete="off" />
+      <button type="submit" class="mini">Gönder</button>
+    </form>
+  </div>
 
   <!-- PROFİL, LİDERLİK & V3 ADMİN MODALI -->
   <div class="modal-backdrop" id="profileModal" aria-hidden="true">
@@ -431,73 +403,6 @@
           <div class="kpi"><strong id="admUsers">0</strong><span>Kayıtlı Üye</span></div>
           <div class="kpi"><strong id="admBanned">0</strong><span>Banlı Hesap</span></div>
         </div>
-
-        <div class="row" style="justify-content:space-between;">
-          <strong>Aktif Odalar & Skor Müdahalesi</strong>
-          <div class="row">
-            <button type="button" class="ghost mini" id="admRefreshBtn">Yenile</button>
-            <a class="pill" id="admExportLink" href="/api/admin/audit/export" target="_blank" style="text-decoration:none">Audit JSON</a>
-            <button type="button" class="danger mini" id="admClearAuditBtn">Audit Temizle</button>
-          </div>
-        </div>
-        <table class="table">
-          <thead><tr><th>Kod</th><th>Oyuncular</th><th>Skor (P1-P2)</th><th>Süre</th><th>İşlem</th></tr></thead>
-          <tbody id="admRoomsBody"><tr><td colspan="5" class="status">Aktif oda yok.</td></tr></tbody>
-        </table>
-
-        <div id="admBanCard" class="box-card">
-          <div class="row">
-            <select id="admBanTarget"><option value="">Kullanıcı seç...</option></select>
-            <select id="admBanDuration">
-              <option value="15m">15 Dakika</option>
-              <option value="1h">1 Saat</option>
-              <option value="24h">24 Saat</option>
-              <option value="7d">7 Gün</option>
-              <option value="permanent" selected>Kalıcı</option>
-            </select>
-            <input id="admBanReason" maxlength="120" placeholder="Ban sebebi" />
-            <label class="row" style="font-size:12px;cursor:pointer"><input type="checkbox" id="admBanIpChk" style="flex:0;min-width:0" /> IP Ban</label>
-            <button type="button" class="danger mini" id="admBanBtn">Banla</button>
-            <button type="button" class="ghost mini" id="admUnbanBtn">Banı Aç</button>
-          </div>
-        </div>
-
-        <div id="admEditCard" class="box-card hidden-panel">
-          <div class="row">
-            <input id="admEditName" maxlength="16" placeholder="Kullanıcı adı" />
-            <select id="admEditRole"><option value="user">user</option><option value="admin">admin</option></select>
-            <input id="admEditPlayed" type="number" min="0" placeholder="Maç" style="max-width:80px" />
-            <input id="admEditWins" type="number" min="0" placeholder="G" style="max-width:70px" />
-            <input id="admEditDraws" type="number" min="0" placeholder="B" style="max-width:70px" />
-            <input id="admEditLosses" type="number" min="0" placeholder="M" style="max-width:70px" />
-            <button type="button" class="mini" id="admSaveUserBtn">Kaydet</button>
-            <button type="button" class="ghost mini" id="admCancelEditBtn">İptal</button>
-          </div>
-        </div>
-
-        <strong>Kullanıcılar</strong>
-        <table class="table">
-          <thead><tr><th>Kullanıcı</th><th>Durum / Ban</th><th>Rol</th><th>G/B/M (Puan)</th><th>İşlem</th></tr></thead>
-          <tbody id="admUsersBody"><tr><td colspan="5" class="status">Yükleniyor...</td></tr></tbody>
-        </table>
-
-        <strong>Anlık Oturumlar</strong>
-        <table class="table">
-          <thead><tr><th>Kullanıcı</th><th>IP</th><th>Token</th><th>İşlem</th></tr></thead>
-          <tbody id="admSessionsBody"><tr><td colspan="4" class="status">Oturum yok.</td></tr></tbody>
-        </table>
-
-        <strong>Aktif IP Banlar</strong>
-        <table class="table">
-          <thead><tr><th>IP</th><th>Tür</th><th>Sebep</th><th>İşlem</th></tr></thead>
-          <tbody id="admIpBansBody"><tr><td colspan="4" class="status">IP ban yok.</td></tr></tbody>
-        </table>
-
-        <strong>Son Admin İşlemleri (Audit)</strong>
-        <table class="table">
-          <thead><tr><th>Saat</th><th>Admin</th><th>İşlem</th><th>Hedef</th><th>Detay</th></tr></thead>
-          <tbody id="admAuditBody"><tr><td colspan="5" class="status">Kayıt yok.</td></tr></tbody>
-        </table>
         <div class="status" id="admStatus">V3 Admin paneli hazır.</div>
       </div>
     </div>
@@ -505,5 +410,87 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/javascript.js"></script>
+  <script>
+    (() => {
+      const form = document.getElementById('heroAuthForm');
+      const tabReg = document.getElementById('heroTabRegister');
+      const tabLog = document.getElementById('heroTabLogin');
+      const submitBtn = document.getElementById('heroSubmitBtn');
+      const statusEl = document.getElementById('heroAuthStatus');
+      const authCard = document.getElementById('heroAuthCard');
+      const loggedCard = document.getElementById('heroLoggedCard');
+      const memberName = document.getElementById('heroMemberName');
+      const enterBtn = document.getElementById('enterGameBtn');
+      const logoutBtn = document.getElementById('heroLogoutBtn');
+      const TOKEN_KEY = 'kt_v3_token';
+      let mode = 'register';
+
+      function syncTabs(next) {
+        mode = next === 'login' ? 'login' : 'register';
+        const isReg = mode === 'register';
+        tabReg?.classList.toggle('ghost', !isReg);
+        tabLog?.classList.toggle('ghost', isReg);
+        if (submitBtn) submitBtn.textContent = isReg ? 'Ücretsiz Kayıt Ol ve Oyna' : 'Giriş Yap ve Oyna';
+      }
+
+      function applyLoggedState(profile) {
+        if (!profile?.username) {
+          authCard?.classList.remove('hidden-panel');
+          loggedCard?.classList.add('hidden-panel');
+          return;
+        }
+        authCard?.classList.add('hidden-panel');
+        loggedCard?.classList.remove('hidden-panel');
+        if (memberName) memberName.textContent = `${profile.username} (${profile.role || 'user'})`;
+        const p1 = document.getElementById('p1Name');
+        if (p1) p1.textContent = profile.username;
+      }
+
+      tabReg?.addEventListener('click', () => syncTabs('register'));
+      tabLog?.addEventListener('click', () => syncTabs('login'));
+
+      form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const username = (document.getElementById('heroUser')?.value || '').trim();
+        const password = document.getElementById('heroPass')?.value || '';
+        if (username.length < 2) {
+          if (statusEl) statusEl.textContent = 'Kullanıcı adı en az 2 karakter olmalı.';
+          return;
+        }
+        if (password.length < 4) {
+          if (statusEl) statusEl.textContent = 'Şifre en az 4 karakter olmalı.';
+          return;
+        }
+        if (statusEl) statusEl.textContent = mode === 'login' ? 'Giriş yapılıyor...' : 'Kayıt oluşturuluyor...';
+
+        try {
+          const res = await fetch(mode === 'login' ? '/api/auth/login' : '/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+          });
+          const data = await res.json().catch(() => ({ ok: false, message: 'Sunucu yanıtı okunamadı.' }));
+          if (data?.ok) {
+            if (data.token) localStorage.setItem(TOKEN_KEY, data.token);
+            applyLoggedState(data.profile || { username, role: 'user' });
+            document.getElementById('overlay')?.classList.remove('hidden');
+          }
+          if (statusEl) statusEl.textContent = data?.message || (data?.ok ? 'Giriş başarılı.' : 'İşlem başarısız.');
+        } catch (_) {
+          if (statusEl) statusEl.textContent = 'Sunucuya bağlanılamadı.';
+        }
+      });
+
+      enterBtn?.addEventListener('click', () => {
+        document.getElementById('overlay')?.classList.remove('hidden');
+        document.querySelector('.stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+
+      logoutBtn?.addEventListener('click', () => {
+        localStorage.removeItem(TOKEN_KEY);
+        applyLoggedState(null);
+      });
+    })();
+  </script>
 </body>
 </html>
