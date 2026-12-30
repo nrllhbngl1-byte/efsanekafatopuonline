@@ -1,12 +1,21 @@
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const { Server } = require('socket.io');
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: '*' } });
+
+const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_DIR = path.join(__dirname, 'data');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
-const AUDIT_FILE = path.join(DATA_DIR, 'admin_audit.json');
-const IP_BAN_FILE = path.join(DATA_DIR, 'ip_bans.json');
 
 fs.mkdirSync(PUBLIC_DIR, { recursive: true });
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-app.use(express.json({ limit: '64kb' }));
 app.use(express.static(PUBLIC_DIR));
 
 app.get('/javascript.js', (req, res) => {
@@ -19,27 +28,23 @@ app.get('/javascript.js', (req, res) => {
 });
 
 const MATCH_SECONDS = 60;
-const MAX_AUDIT_ENTRIES = 500;
 
 const rooms = new Map();
 const matchQueue = [];
-const sessionTokens = new Map(); // token -> { key, createdAt, lastSeenAt, socketId, ip }
+const sessionTokens = new Map();
 const registerLocks = new Set();
 
 function loadJsonSafe(filePath, fallback) {
   try {
     if (!fs.existsSync(filePath)) return fallback;
-    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return raw ?? fallback;
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return parsed ?? fallback;
+    return parsed && typeof parsed === 'object' ? parsed : fallback;
   } catch (_) {
     return fallback;
   }
 }
 
 function saveJsonSafe(filePath, data) {
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
   try {
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
   } catch (err) {
@@ -48,96 +53,39 @@ function saveJsonSafe(filePath, data) {
 }
 
 let usersDb = loadJsonSafe(USERS_FILE, {});
-if (!usersDb || typeof usersDb !== 'object') usersDb = {};
-
-let auditLogs = loadJsonSafe(AUDIT_FILE, []);
-if (!Array.isArray(auditLogs)) auditLogs = [];
-
-const sessionTokens = new Map(); // token -> { key, createdAt, lastSeenAt, socketId, ip }
-const registerLocks = new Set();
-let ipBansDb = loadJsonSafe(IP_BAN_FILE, {});
-if (!ipBansDb || typeof ipBansDb !== 'object') ipBansDb = {};
-
 function saveUsers() { saveJsonSafe(USERS_FILE, usersDb); }
-function saveAudit() { saveJsonSafe(AUDIT_FILE, auditLogs); }
-function saveIpBans() { saveJsonSafe(IP_BAN_FILE, ipBansDb); }
 
 function normalizeUsername(raw) {
   return String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 16);
-@@ -64,17 +92,43 @@ function hasAnyAdmin() {
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password || ''), salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password, stored) {
+  const [salt, keyHex] = String(stored || '').split(':');
+  if (!salt || !keyHex) return false;
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  const testBuf = crypto.scryptSync(String(password || ''), salt, keyBuf.length || 64);
+  if (keyBuf.length !== testBuf.length) return false;
+  return crypto.timingSafeEqual(keyBuf, testBuf);
+}
+
+function hasAnyAdmin() {
   return Object.values(usersDb).some((u) => u && u.role === 'admin');
 }
 
-function getClientIpFromHeaders(headers = {}, remoteAddress = '') {
-  const fwd = headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
-  return String(remoteAddress || 'unknown').replace(/^::ffff:/, '');
-}
-
-function getActiveBan(user) {
-  if (!user || !user.ban) return null;
-  if (user.ban.permanent) {
-    return { permanent: true, until: null, reason: user.ban.reason || 'Kalıcı engellendi.' };
-    return { permanent: true, until: null, reason: user.ban.reason || 'Kalıcı banlandı.' };
-  }
-  const until = Number(user.ban.until || 0);
-  if (!until || Date.now() >= until) {
-    delete user.ban;
-    return null;
-  }
-  return { permanent: false, until, reason: user.ban.reason || 'Süreli engellendi.' };
-  return { permanent: false, until, reason: user.ban.reason || 'Süreli banlandı.' };
-}
-
-function getActiveIpBan(ip) {
-  if (!ip || !ipBansDb[ip]) return null;
-  const b = ipBansDb[ip];
-  if (b.permanent) return { permanent: true, until: null, reason: b.reason || 'IP banlandı.' };
-  const until = Number(b.until || 0);
-  if (!until || Date.now() >= until) {
-    delete ipBansDb[ip];
-    return null;
-  }
-  return { permanent: false, until, reason: b.reason || 'Süreli IP ban.' };
-}
-
-function formatBanMessage(ban, prefix = 'Hesabın') {
-  if (!ban) return '';
-  const reason = ban.reason ? ` Sebep: ${ban.reason}` : '';
-  if (ban.permanent) return `${prefix} kalıcı olarak engellendi.${reason}`;
-  const mins = Math.max(1, Math.ceil((ban.until - Date.now()) / 60000));
-  return `${prefix} engellendi (${mins} dk kaldı, bitiş: ${new Date(ban.until).toLocaleString('tr-TR')}).${reason}`;
-}
-
-function appendAudit(action, actorKey, target, details = {}) {
-@@ -84,18 +138,12 @@ function appendAudit(action, actorKey, target, details = {}) {
-    timestamp: new Date().toISOString(),
-    action,
-    actor,
-    actorKey,
-    target,
-    actorKey: actorKey || null,
-    target: target || null,
-    details
-  });
-  auditLogs = auditLogs.slice(0, 400);
-  saveJsonSafe(AUDIT_FILE, auditLogs);
-}
-
-function getClientIp(req) {
-  const fwd = req.headers?.['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
-  return req.socket?.remoteAddress || 'unknown';
-  auditLogs = auditLogs.slice(0, MAX_AUDIT_ENTRIES);
-  saveAudit();
-}
-
 function buildProfile(key) {
-@@ -107,22 +155,60 @@ function buildProfile(key) {
+  const u = usersDb[key];
+  if (!u) return null;
+  const s = u.stats || { played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0 };
+  return {
     username: u.username,
     role: u.role === 'admin' ? 'admin' : 'user',
     createdAt: u.createdAt,
-    stats: { ...s, points: s.wins * 3 + s.draws }
     stats: { ...s, points: s.wins * 3 + s.draws },
     matches: Array.isArray(u.matches) ? u.matches.slice(0, 20) : []
   };
@@ -170,9 +118,9 @@ function emitLeaderboard(target = io) {
 function getAuthedUser(socket) {
   const token = socket.data?.authToken;
   if (!token) return null;
-  const sess = sessionTokens.get(token);
-  if (!sess || !usersDb[sess.key]) return null;
-  return { key: sess.key, user: usersDb[sess.key], sess, token };
+  const key = sessionTokens.get(token);
+  if (!key || !usersDb[key]) return null;
+  return { key, user: usersDb[key] };
 }
 
 function isAdminSocket(socket) {
@@ -180,36 +128,6 @@ function isAdminSocket(socket) {
   return auth && auth.user.role === 'admin' ? auth : null;
 }
 
-function requireAuth(req, res, next) {
-  const authHeader = String(req.headers.authorization || '');
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const sess = sessionTokens.get(token);
-  if (!sess || !usersDb[sess.key]) {
-    return res.status(401).json({ ok: false, message: 'Oturum geçersiz veya süresi dolmuş.' });
-    return res.status(401).json({ ok: false, message: 'Oturum geçersiz.' });
-  }
-  const ban = getActiveBan(usersDb[sess.key]);
-  if (ban) {
-    sessionTokens.delete(token);
-    saveJsonSafe(USERS_FILE, usersDb);
-    return res.status(403).json({ ok: false, message: 'Hesabınız engellenmiş.' });
-    saveUsers();
-    return res.status(403).json({ ok: false, message: formatBanMessage(ban) });
-  }
-  sess.lastSeenAt = Date.now();
-  req.token = token;
-@@ -133,27 +219,148 @@ function requireAuth(req, res, next) {
-
-function requireAdmin(req, res, next) {
-  if (req.authUser?.role !== 'admin') {
-    return res.status(403).json({ ok: false, message: 'Bu alan yalnızca admin kullanıcı içindir.' });
-    return res.status(403).json({ ok: false, message: 'Admin yetkisi gerekli.' });
-  }
-  next();
-}
-
-function buildAdminPayload() {
-  const now = Date.now();
 function removeFromQueue(socketId) {
   const idx = matchQueue.findIndex((item) => item.socketId === socketId);
   if (idx !== -1) matchQueue.splice(idx, 1);
@@ -306,62 +224,30 @@ function saveMatchResult(room) {
   }
 }
 
-function kickSocketFromGame(targetSocket, reason = 'Admin tarafından oyundan atıldın.') {
-  if (!targetSocket) return;
-  removeFromQueue(targetSocket.id);
-  const code = targetSocket.data?.roomCode;
-  const side = targetSocket.data?.side;
-  const room = rooms.get(code);
-  if (room && side) {
-    targetSocket.leave(code);
-    delete room.players[side];
-    room.ready[side] = false;
-    room.rematch[side] = false;
-    room.started = false;
-    if (Object.keys(room.players).length === 0) rooms.delete(code);
-    else {
-      io.to(code).emit('opponent_left', { side });
-      broadcastRoom(room);
-    }
-  }
-  targetSocket.data.roomCode = null;
-  targetSocket.data.side = null;
-  targetSocket.emit('admin_kicked', { message: reason });
-  targetSocket.emit('room_left');
-  emitQueueStatus(targetSocket);
-}
-
 function buildAdminSnapshot() {
+  const onlineSockets = io.sockets.sockets.size;
   const activeSocketIds = new Set(io.sockets.sockets.keys());
-  const activeSessions = [];
-  for (const [token, s] of sessionTokens.entries()) {
-    const u = usersDb[s.key];
-    if (!u) continue;
-    activeSessions.push({
-      tokenPreview: `${token.slice(0, 6)}...${token.slice(-4)}`,
-      token,
-      tokenPreview: `${token.slice(0, 6)}...${token.slice(-4)}`,
-      key: s.key,
-      username: u.username,
-      role: u.role === 'admin' ? 'admin' : 'user',
-      ip: s.ip,
-      createdAt: s.createdAt,
-      lastSeenAt: s.lastSeenAt,
-      socketConnected: Boolean(s.socketId && io.sockets.sockets.get(s.socketId))
-      socketConnected: Boolean(s.socketId && activeSocketIds.has(s.socketId))
+  const users = Object.entries(usersDb).map(([key, u]) => {
+    const s = u.stats || {};
+    const online = Array.from(io.sockets.sockets.values()).some((sock) => {
+      const tok = sock.data?.authToken;
+      return tok && sessionTokens.get(tok) === key;
     });
-  }
-
-@@ -165,247 +372,536 @@ function buildAdminPayload() {
+    return {
       key,
       username: u.username,
       role: u.role === 'admin' ? 'admin' : 'user',
-      banned: ban,
-      online: onlineKeys.has(key),
-      ban,
+      online,
       createdAt: u.createdAt,
-      stats: { ...st, points: st.wins * 3 + st.draws }
-      stats: { ...st, points: (st.wins || 0) * 3 + (st.draws || 0) }
+      stats: {
+        played: s.played || 0,
+        wins: s.wins || 0,
+        draws: s.draws || 0,
+        losses: s.losses || 0,
+        goalsFor: s.goalsFor || 0,
+        goalsAgainst: s.goalsAgainst || 0,
+        points: (s.wins || 0) * 3 + (s.draws || 0)
+      }
     };
   });
 
@@ -381,40 +267,25 @@ function buildAdminSnapshot() {
       }))
   }));
 
-  const ipBans = Object.entries(ipBansDb)
-    .map(([ip, b]) => ({ ip, active: getActiveIpBan(ip), ...b }))
-    .filter((x) => Boolean(x.active));
+  const queueList = matchQueue.map((q, idx) => ({
+    position: idx + 1,
+    socketId: q.socketId,
+    name: q.name,
+    accountKey: q.accountKey || null
+  }));
 
   return {
-    metrics: {
-      activeSessions: activeSessions.length,
-      connectedSockets: io.sockets.sockets.size,
-      totalUsers: users.length,
-      bannedUsers: users.filter((u) => Boolean(u.banned)).length,
-      adminCount: users.filter((u) => u.role === 'admin').length
-    },
-    liveUsers: io.sockets.sockets.size,
-    instantUsers: io.sockets.sockets.size,
-    activeSessionsCount: activeSessions.length,
+    liveUsers: onlineSockets,
+    instantUsers: onlineSockets,
     queueSize: matchQueue.length,
     roomCount: rooms.size,
     registeredCount: users.length,
-    bannedUsersCount: users.filter((u) => Boolean(u.ban)).length,
-    activeSessions,
     rooms: roomList,
-    queue: matchQueue.map((q, i) => ({ position: i + 1, ...q })),
-    users,
-    ipBans,
-    auditLogs: auditLogs.slice(0, 60)
+    queue: queueList,
+    users
   };
 }
 
-function emitAdminLive() {
-  const payload = buildAdminPayload();
-  for (const sock of io.sockets.sockets.values()) {
-    if (sock.data?.role === 'admin') {
-      sock.emit('admin_live_update', payload);
-    }
 function emitAdminSnapshot(target = null) {
   const snap = buildAdminSnapshot();
   if (target) {
@@ -422,45 +293,13 @@ function emitAdminSnapshot(target = null) {
     return;
   }
   for (const s of io.sockets.sockets.values()) {
-    if (isAdminSocket(s)) s.emit('admin_snapshot', snap);
+    const auth = getAuthedUser(s);
+    if (auth && auth.user.role === 'admin') {
+      s.emit('admin_snapshot', snap);
+    }
   }
 }
 
-// --- AUTH API ---
-app.post('/api/auth/register', (req, res) => {
-  const clean = normalizeUsername(req.body?.username);
-  const password = String(req.body?.password || '');
-  if (clean.length < 2) return res.status(400).json({ ok: false, message: 'Kullanıcı adı en az 2 karakter olmalı.' });
-  if (password.length < 4) return res.status(400).json({ ok: false, message: 'Şifre en az 4 karakter olmalı.' });
-
-  const key = clean.toLowerCase();
-  if (registerLocks.has(key)) return res.status(409).json({ ok: false, message: 'Kayıt işlemi sürüyor.' });
-  if (usersDb[key]) return res.status(409).json({ ok: false, message: 'Bu kullanıcı adı zaten kayıtlı.' });
-
-  registerLocks.add(key);
-  try {
-    const isFirstAdmin = Object.keys(usersDb).length === 0 || !hasAnyAdmin();
-    usersDb[key] = {
-      username: clean,
-      role: isFirstAdmin ? 'admin' : 'user',
-      passwordHash: hashPassword(password),
-      createdAt: new Date().toISOString(),
-      stats: { played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0 }
-    };
-    saveJsonSafe(USERS_FILE, usersDb);
-    if (isFirstAdmin) appendAudit('first_user_admin', key, key, { username: clean });
-
-    const token = crypto.randomBytes(24).toString('hex');
-    sessionTokens.set(token, { key, createdAt: Date.now(), lastSeenAt: Date.now(), socketId: null, ip: getClientIp(req) });
-    emitAdminLive();
-    return res.json({
-      ok: true,
-      token,
-      profile: buildProfile(key),
-      message: isFirstAdmin ? 'İlk kayıt! Admin yetkisi tanımlandı.' : 'Kayıt başarılı.'
-    });
-  } finally {
-    registerLocks.delete(key);
 function tryPairMatchmaking() {
   while (matchQueue.length >= 2) {
     const a = matchQueue.shift(), b = matchQueue.shift();
@@ -487,26 +326,9 @@ function tryPairMatchmaking() {
     emitQueueStatus(sockB, { matched: true, code, opponent: a.name });
     broadcastRoom(room);
   }
-});
   emitAdminSnapshot();
 }
 
-app.post('/api/auth/login', (req, res) => {
-  const key = normalizeUsername(req.body?.username).toLowerCase();
-  const password = String(req.body?.password || '');
-  const u = usersDb[key];
-  if (!u || !verifyPassword(password, u.passwordHash)) {
-    return res.status(401).json({ ok: false, message: 'Kullanıcı adı veya şifre hatalı.' });
-  }
-  const ban = getActiveBan(u);
-  if (ban) {
-    saveJsonSafe(USERS_FILE, usersDb);
-    return res.status(403).json({
-      ok: false,
-      message: ban.permanent
-        ? `Hesabınız kalıcı engellendi. Sebep: ${ban.reason}`
-        : `Hesabınız ${new Date(ban.until).toLocaleString('tr-TR')} tarihine kadar engellendi.`
-    });
 function cleanupRoomMembership(socket) {
   removeFromQueue(socket.id);
   const code = socket.data?.roomCode, side = socket.data?.side, room = rooms.get(code);
@@ -520,57 +342,38 @@ function cleanupRoomMembership(socket) {
   socket.data.roomCode = null; socket.data.side = null;
 }
 
-  const token = crypto.randomBytes(24).toString('hex');
-  sessionTokens.set(token, { key, createdAt: Date.now(), lastSeenAt: Date.now(), socketId: null, ip: getClientIp(req) });
-  emitAdminLive();
-  return res.json({ ok: true, token, profile: buildProfile(key) });
-// --- REST ADMIN ENDPOINTS ---
-app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
-  res.json({ ok: true, ...buildAdminSnapshot() });
-});
-
-app.get('/api/auth/me', requireAuth, (req, res) => {
-  return res.json({ ok: true, profile: buildProfile(req.authKey) });
-app.get('/api/admin/audit/export', requireAuth, requireAdmin, (req, res) => {
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="admin_audit.json"');
-  res.send(JSON.stringify(auditLogs, null, 2));
-});
-
-app.post('/api/auth/logout', requireAuth, (req, res) => {
-  sessionTokens.delete(req.token);
-  emitAdminLive();
-  return res.json({ ok: true });
-});
-// --- SOCKET.IO ---
-io.on('connection', (socket) => {
-  const ip = getClientIpFromHeaders(socket.handshake?.headers, socket.handshake?.address);
-  socket.data = { roomCode: null, side: null, authToken: null, ip };
-
-// --- ADMIN API ---
-app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
-  return res.json({ ok: true, ...buildAdminPayload() });
-});
-  const ipBan = getActiveIpBan(ip);
-  if (ipBan) {
-    socket.emit('auth_result', { ok: false, message: formatBanMessage(ipBan, 'Bu IP adresi') });
+function kickSocketFromGame(targetSocket, reason = 'Admin tarafından oyundan atıldın.') {
+  if (!targetSocket) return;
+  removeFromQueue(targetSocket.id);
+  const code = targetSocket.data?.roomCode;
+  const side = targetSocket.data?.side;
+  const room = rooms.get(code);
+  if (room && side) {
+    targetSocket.leave(code);
+    delete room.players[side];
+    room.ready[side] = false;
+    room.rematch[side] = false;
+    room.started = false;
+    if (Object.keys(room.players).length === 0) rooms.delete(code);
+    else {
+      io.to(code).emit('opponent_left', { side });
+      broadcastRoom(room);
+    }
   }
+  targetSocket.data.roomCode = null;
+  targetSocket.data.side = null;
+  targetSocket.emit('admin_kicked', { message: reason });
+  targetSocket.emit('room_left');
+  emitQueueStatus(targetSocket);
+}
 
-app.patch('/api/admin/users/:key', requireAuth, requireAdmin, (req, res) => {
-  const targetKey = String(req.params.key || '').trim().toLowerCase();
-  const target = usersDb[targetKey];
-  if (!target) return res.status(404).json({ ok: false, message: 'Kullanıcı bulunamadı.' });
+io.on('connection', (socket) => {
+  socket.data = { roomCode: null, side: null, authToken: null };
   emitQueueStatus(socket);
   emitLeaderboard(socket);
   emitAdminSnapshot();
 
-  const cleanName = normalizeUsername(req.body?.username);
-  if (cleanName.length >= 2) target.username = cleanName;
   socket.on('auth_register', ({ username, password } = {}) => {
-    const activeIpBan = getActiveIpBan(ip);
-    if (activeIpBan) {
-      return socket.emit('auth_result', { ok: false, message: formatBanMessage(activeIpBan, 'Bu IP adresi') });
-    }
     const clean = normalizeUsername(username), pass = String(password || '');
     if (clean.length < 2) return socket.emit('auth_result', { ok: false, message: 'Kullanıcı adı en az 2 karakter olmalı.' });
     if (pass.length < 4) return socket.emit('auth_result', { ok: false, message: 'Şifre en az 4 karakter olmalı.' });
@@ -590,10 +393,9 @@ app.patch('/api/admin/users/:key', requireAuth, requireAdmin, (req, res) => {
         matches: []
       };
       saveUsers();
-      if (isFirstAdmin) appendAudit('first_user_admin', key, key, { username: clean, ip });
       emitLeaderboard(io);
       const token = crypto.randomBytes(24).toString('hex');
-      sessionTokens.set(token, { key, createdAt: Date.now(), lastSeenAt: Date.now(), socketId: socket.id, ip });
+      sessionTokens.set(token, key);
       socket.data.authToken = token;
       socket.emit('auth_result', {
         ok: true,
@@ -607,65 +409,26 @@ app.patch('/api/admin/users/:key', requireAuth, requireAdmin, (req, res) => {
     }
   });
 
-  if (req.body?.role === 'admin' || req.body?.role === 'user') {
-    if (targetKey === req.authKey && req.body.role !== 'admin') {
-      return res.status(400).json({ ok: false, message: 'Kendi admin rolünüzü kaldıramazsınız.' });
   socket.on('auth_login', ({ username, password } = {}) => {
-    const activeIpBan = getActiveIpBan(ip);
-    if (activeIpBan) {
-      return socket.emit('auth_result', { ok: false, message: formatBanMessage(activeIpBan, 'Bu IP adresi') });
-    }
-    target.role = req.body.role;
-  }
     const key = normalizeUsername(username).toLowerCase(), u = usersDb[key];
     if (!u || !verifyPassword(password, u.passwordHash)) {
       return socket.emit('auth_result', { ok: false, message: 'Kullanıcı adı veya şifre hatalı.' });
     }
-    const ban = getActiveBan(u);
-    if (ban) {
-      saveUsers();
-      return socket.emit('auth_result', { ok: false, message: formatBanMessage(ban) });
-    }
     const token = crypto.randomBytes(24).toString('hex');
-    sessionTokens.set(token, { key, createdAt: Date.now(), lastSeenAt: Date.now(), socketId: socket.id, ip });
+    sessionTokens.set(token, key);
     socket.data.authToken = token;
     socket.emit('auth_result', { ok: true, token, message: 'Giriş başarılı.', profile: buildProfile(key) });
     emitAdminSnapshot();
   });
 
-  if (req.body?.stats && typeof req.body.stats === 'object') {
-    const s = req.body.stats;
-    target.stats = {
-      played: Math.max(0, Number.parseInt(s.played, 10) || 0),
-      wins: Math.max(0, Number.parseInt(s.wins, 10) || 0),
-      draws: Math.max(0, Number.parseInt(s.draws, 10) || 0),
-      losses: Math.max(0, Number.parseInt(s.losses, 10) || 0),
-      goalsFor: Math.max(0, Number.parseInt(s.goalsFor, 10) || 0),
-      goalsAgainst: Math.max(0, Number.parseInt(s.goalsAgainst, 10) || 0)
-    };
-  }
   socket.on('auth_resume', ({ token } = {}) => {
-    const tok = String(token || '');
-    const sess = sessionTokens.get(tok);
-    if (!sess || !usersDb[sess.key]) return socket.emit('auth_result', { ok: false, silent: true });
-    const ban = getActiveBan(usersDb[sess.key]);
-    if (ban) {
-      sessionTokens.delete(tok);
-      saveUsers();
-      return socket.emit('auth_result', { ok: false, silent: false, message: formatBanMessage(ban) });
-    }
-    sess.socketId = socket.id;
-    sess.lastSeenAt = Date.now();
-    socket.data.authToken = tok;
-    socket.emit('auth_result', { ok: true, token: tok, silent: true, profile: buildProfile(sess.key) });
+    const key = sessionTokens.get(String(token || ''));
+    if (!key || !usersDb[key]) return socket.emit('auth_result', { ok: false, silent: true });
+    socket.data.authToken = token;
+    socket.emit('auth_result', { ok: true, token, silent: true, profile: buildProfile(key) });
     emitAdminSnapshot();
   });
 
-  saveJsonSafe(USERS_FILE, usersDb);
-  appendAudit('update_user', req.authKey, targetKey, { username: target.username, role: target.role });
-  emitAdminLive();
-  return res.json({ ok: true, user: buildProfile(targetKey) });
-});
   socket.on('auth_logout', () => {
     if (socket.data.authToken) sessionTokens.delete(socket.data.authToken);
     socket.data.authToken = null;
@@ -673,21 +436,6 @@ app.patch('/api/admin/users/:key', requireAuth, requireAdmin, (req, res) => {
     emitAdminSnapshot();
   });
 
-app.post('/api/admin/users/:key/ban', requireAuth, requireAdmin, (req, res) => {
-  const targetKey = String(req.params.key || '').trim().toLowerCase();
-  const target = usersDb[targetKey];
-  if (!target) return res.status(404).json({ ok: false, message: 'Kullanıcı bulunamadı.' });
-  if (targetKey === req.authKey) return res.status(400).json({ ok: false, message: 'Kendi hesabınızı engelleyemezsiniz.' });
-
-  const presets = { '15m': 9e5, '1h': 36e5, '24h': 864e5, '7d': 6048e5 };
-  const dur = String(req.body?.duration || 'permanent');
-  const permanent = dur === 'permanent' || !presets[dur];
-  target.ban = {
-    permanent,
-    until: permanent ? null : Date.now() + presets[dur],
-    reason: String(req.body?.reason || '').trim().slice(0, 120) || (permanent ? 'Kalıcı engel' : 'Süreli engel'),
-    bannedAt: new Date().toISOString()
-  };
   socket.on('get_profile', () => {
     const auth = getAuthedUser(socket);
     socket.emit('profile_data', auth ? buildProfile(auth.key) : null);
@@ -699,17 +447,12 @@ app.post('/api/admin/users/:key/ban', requireAuth, requireAdmin, (req, res) => {
     const auth = getAuthedUser(socket);
     const name = auth ? auth.user.username : (normalizeUsername(guestName) || 'Misafir');
     removeFromQueue(socket.id);
-    matchQueue.push({ socketId: socket.id, name, accountKey: auth ? auth.key : null, ip });
+    matchQueue.push({ socketId: socket.id, name, accountKey: auth ? auth.key : null });
     emitQueueStatus(socket);
     tryPairMatchmaking();
     emitAdminSnapshot();
   });
 
-  for (const [tok, sess] of sessionTokens.entries()) {
-    if (sess.key === targetKey) {
-      const sock = sess.socketId ? io.sockets.sockets.get(sess.socketId) : null;
-      if (sock) sock.emit('force_logout', { message: 'Hesabınız engellendi.' });
-      sessionTokens.delete(tok);
   socket.on('queue_leave', () => { removeFromQueue(socket.id); emitQueueStatus(socket); emitAdminSnapshot(); });
 
   socket.on('set_ready', (isReady) => {
@@ -750,85 +493,44 @@ app.post('/api/admin/users/:key/ban', requireAuth, requireAdmin, (req, res) => {
   });
 
   socket.on('leave_room', () => { cleanupRoomMembership(socket); socket.emit('room_left'); emitAdminSnapshot(); });
-  socket.on('disconnect', () => {
-    cleanupRoomMembership(socket);
-    for (const sess of sessionTokens.values()) {
-      if (sess.socketId === socket.id) sess.socketId = null;
-    }
-  }
-    emitAdminSnapshot();
-  });
+  socket.on('disconnect', () => { cleanupRoomMembership(socket); emitAdminSnapshot(); });
 
-  saveJsonSafe(USERS_FILE, usersDb);
-  appendAudit('ban_user', req.authKey, targetKey, { permanent, reason: target.ban.reason });
-  emitAdminLive();
-  return res.json({ ok: true });
-});
-  // --- ADMIN OLAYLARI ---
+  // --- ADMIN YÖNETİM OLAYLARI ---
   socket.on('admin_get_snapshot', () => {
     if (!isAdminSocket(socket)) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
     emitAdminSnapshot(socket);
   });
 
-app.post('/api/admin/users/:key/unban', requireAuth, requireAdmin, (req, res) => {
-  const targetKey = String(req.params.key || '').trim().toLowerCase();
-  const target = usersDb[targetKey];
-  if (!target) return res.status(404).json({ ok: false, message: 'Kullanıcı bulunamadı.' });
   socket.on('admin_set_score', ({ code, p1, p2 } = {}) => {
-    const auth = isAdminSocket(socket);
-    if (!auth) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
+    if (!isAdminSocket(socket)) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
     const room = rooms.get(String(code || '').trim());
     if (!room) return socket.emit('admin_error', { message: 'Oda bulunamadı.' });
-    const prev = [...room.score];
-    room.score = [
-      Math.max(0, Math.min(99, Number.parseInt(p1, 10) || 0)),
-      Math.max(0, Math.min(99, Number.parseInt(p2, 10) || 0))
-    ];
-    appendAudit('set_score', auth.key, room.code, { from: prev, to: [...room.score] });
+    const s1 = Math.max(0, Math.min(99, Number.parseInt(p1, 10) || 0));
+    const s2 = Math.max(0, Math.min(99, Number.parseInt(p2, 10) || 0));
+    room.score = [s1, s2];
     io.to(room.code).emit('goal_sync', { score: room.score, scorer: 'admin' });
     broadcastRoom(room);
     emitAdminSnapshot();
   });
 
-  delete target.ban;
-  saveJsonSafe(USERS_FILE, usersDb);
-  appendAudit('unban_user', req.authKey, targetKey, { username: target.username });
-  emitAdminLive();
-  return res.json({ ok: true });
-});
   socket.on('admin_end_match', ({ code } = {}) => {
-    const auth = isAdminSocket(socket);
-    if (!auth) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
+    if (!isAdminSocket(socket)) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
     const room = rooms.get(String(code || '').trim());
     if (!room) return socket.emit('admin_error', { message: 'Oda bulunamadı.' });
-    const players = ['p1', 'p2'].map((s) => room.players[s]?.name).filter(Boolean);
-    room.started = false; room.finished = true; room.timeLeft = 0;
+    room.started = false;
+    room.finished = true;
+    room.timeLeft = 0;
     saveMatchResult(room);
-    appendAudit('end_match', auth.key, room.code, { score: [...room.score], players });
     io.to(room.code).emit('match_over', { score: room.score });
     broadcastRoom(room);
     emitAdminSnapshot();
   });
 
-app.delete('/api/admin/users/:key', requireAuth, requireAdmin, (req, res) => {
-  const targetKey = String(req.params.key || '').trim().toLowerCase();
-  const target = usersDb[targetKey];
-  if (!target) return res.status(404).json({ ok: false, message: 'Kullanıcı bulunamadı.' });
-  if (targetKey === req.authKey) return res.status(400).json({ ok: false, message: 'Kendi hesabınızı silemezsiniz.' });
-
-  const deletedName = target.username;
-  for (const [tok, sess] of sessionTokens.entries()) {
-    if (sess.key === targetKey) {
-      const sock = sess.socketId ? io.sockets.sockets.get(sess.socketId) : null;
-      if (sock) sock.emit('force_logout', { message: 'Hesabınız silindi.' });
-      sessionTokens.delete(tok);
   socket.on('admin_close_room', ({ code } = {}) => {
-    const auth = isAdminSocket(socket);
-    if (!auth) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
+    if (!isAdminSocket(socket)) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
     const roomCode = String(code || '').trim();
     const room = rooms.get(roomCode);
     if (!room) return socket.emit('admin_error', { message: 'Oda bulunamadı.' });
-    const players = ['p1', 'p2'].map((s) => room.players[s]?.name).filter(Boolean);
     for (const side of ['p1', 'p2']) {
       const pl = room.players[side];
       if (!pl) continue;
@@ -841,58 +543,26 @@ app.delete('/api/admin/users/:key', requireAuth, requireAdmin, (req, res) => {
         sock.emit('room_left');
       }
     }
-  }
-  delete usersDb[targetKey];
-  saveJsonSafe(USERS_FILE, usersDb);
-  appendAudit('delete_user', req.authKey, targetKey, { username: deletedName });
-  emitAdminLive();
-  return res.json({ ok: true });
-});
     rooms.delete(roomCode);
-    appendAudit('close_room', auth.key, roomCode, { score: [...room.score], players });
     emitAdminSnapshot();
   });
 
-app.post('/api/admin/sessions/revoke', requireAuth, requireAdmin, (req, res) => {
-  const token = String(req.body?.token || '').trim();
-  const sess = sessionTokens.get(token);
-  if (!sess) return res.status(404).json({ ok: false, message: 'Oturum bulunamadı.' });
-  if (token === req.token) return res.status(400).json({ ok: false, message: 'Kendi aktif oturumunuzu sonlandıramazsınız.' });
-
-  const sock = sess.socketId ? io.sockets.sockets.get(sess.socketId) : null;
-  if (sock) sock.emit('force_logout', { message: 'Oturumunuz admin tarafından kapatıldı.' });
-  sessionTokens.delete(token);
-  appendAudit('revoke_session', req.authKey, sess.key, {});
-  emitAdminLive();
-  return res.json({ ok: true });
-});
   socket.on('admin_kick_player', ({ socketId, targetKey } = {}) => {
-    const auth = isAdminSocket(socket);
-    if (!auth) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
+    if (!isAdminSocket(socket)) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
     let targetSock = socketId ? io.sockets.sockets.get(String(socketId)) : null;
     if (!targetSock && targetKey) {
       const k = String(targetKey).trim().toLowerCase();
-      targetSock = Array.from(io.sockets.sockets.values()).find((s) => s.data?.authToken && sessionTokens.get(s.data.authToken)?.key === k);
+      targetSock = Array.from(io.sockets.sockets.values()).find((s) => s.data?.authToken && sessionTokens.get(s.data.authToken) === k);
     }
     if (!targetSock) {
       removeFromQueue(String(socketId || ''));
       emitAdminSnapshot();
       return socket.emit('admin_error', { message: 'Oyuncu aktif oturumda bulunamadı.' });
     }
-    const prevRoom = targetSock.data?.roomCode || null;
-    const tok = targetSock.data?.authToken;
-    const kickedKey = tok ? sessionTokens.get(tok)?.key || null : null;
     kickSocketFromGame(targetSock, 'Admin tarafından oyundan atıldın.');
-    appendAudit('kick_player', auth.key, kickedKey || targetSock.id, {
-      username: kickedKey ? usersDb[kickedKey]?.username : null,
-      roomCode: prevRoom
-    });
     emitAdminSnapshot();
   });
 
-// --- SOCKET.IO ---
-io.on('connection', (socket) => {
-  socket.data = { role: 'guest', key: null };
   socket.on('admin_update_user', ({ targetKey, username, role, stats } = {}) => {
     const auth = isAdminSocket(socket);
     if (!auth) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
@@ -920,104 +590,11 @@ io.on('connection', (socket) => {
     }
     saveUsers();
     emitLeaderboard(io);
-    appendAudit('update_user', auth.key, key, { username: target.username, role: target.role, stats: { ...target.stats } });
     for (const s of io.sockets.sockets.values()) {
-      const tok = s.data?.authToken;
-      if (tok && sessionTokens.get(tok)?.key === key) s.emit('profile_data', buildProfile(key));
-    }
-    emitAdminSnapshot();
-  });
-
-  socket.on('bind_session', ({ token } = {}) => {
-    const sess = sessionTokens.get(String(token || ''));
-    if (!sess || !usersDb[sess.key]) return;
-    sess.socketId = socket.id;
-    sess.lastSeenAt = Date.now();
-    socket.data.key = sess.key;
-    socket.data.role = usersDb[sess.key].role === 'admin' ? 'admin' : 'user';
-    if (socket.data.role === 'admin') {
-      socket.emit('admin_live_update', buildAdminPayload());
-  socket.on('admin_ban_user', ({ targetKey, duration, reason, banIp } = {}) => {
-    const auth = isAdminSocket(socket);
-    if (!auth) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
-    const key = String(targetKey || '').trim().toLowerCase();
-    const target = usersDb[key];
-    if (!target) return socket.emit('admin_error', { message: 'Kullanıcı bulunamadı.' });
-    if (key === auth.key) return socket.emit('admin_error', { message: 'Kendi hesabını banlayamazsın.' });
-
-    const presets = { '15m': 9e5, '1h': 36e5, '24h': 864e5, '7d': 6048e5 };
-    const permanent = duration === 'permanent' || !presets[duration];
-    const until = permanent ? null : Date.now() + presets[duration];
-    const cleanReason = String(reason || '').trim().slice(0, 120) || (permanent ? 'Kalıcı ban' : 'Süreli ban');
-    target.ban = { permanent, until, reason: cleanReason, bannedAt: new Date().toISOString() };
-
-    const targetIps = new Set();
-    for (const [tok, sess] of sessionTokens.entries()) {
-      if (sess.key === key) {
-        if (sess.ip) targetIps.add(sess.ip);
-        const sock = sess.socketId ? io.sockets.sockets.get(sess.socketId) : null;
-        if (sock) {
-          sock.data.authToken = null;
-          kickSocketFromGame(sock, formatBanMessage(target.ban));
-          sock.emit('auth_result', { ok: false, message: formatBanMessage(target.ban) });
-        }
-        sessionTokens.delete(tok);
+      if (s.data?.authToken && sessionTokens.get(s.data.authToken) === key) {
+        s.emit('profile_data', buildProfile(key));
       }
     }
-    emitAdminLive();
-    if (banIp) {
-      for (const tip of targetIps) {
-        ipBansDb[tip] = { permanent, until, reason: cleanReason, bannedAt: new Date().toISOString() };
-      }
-      saveIpBans();
-    }
-
-    saveUsers();
-    appendAudit('ban_user', auth.key, key, { username: target.username, permanent, until, reason: cleanReason, banIp: Boolean(banIp) });
-    emitAdminSnapshot();
-  });
-
-  socket.on('disconnect', () => {
-    for (const sess of sessionTokens.values()) {
-      if (sess.socketId === socket.id) sess.socketId = null;
-  socket.on('admin_unban_user', ({ targetKey } = {}) => {
-    const auth = isAdminSocket(socket);
-    if (!auth) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
-    const key = String(targetKey || '').trim().toLowerCase();
-    const target = usersDb[key];
-    if (!target) return socket.emit('admin_error', { message: 'Kullanıcı bulunamadı.' });
-    delete target.ban;
-    saveUsers();
-    appendAudit('unban_user', auth.key, key, { username: target.username });
-    emitAdminSnapshot();
-  });
-
-  socket.on('admin_unban_ip', ({ ip: targetIp } = {}) => {
-    const auth = isAdminSocket(socket);
-    if (!auth) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
-    const cleanIp = String(targetIp || '').trim();
-    if (!cleanIp || !ipBansDb[cleanIp]) return socket.emit('admin_error', { message: 'IP kaydı bulunamadı.' });
-    delete ipBansDb[cleanIp];
-    saveIpBans();
-    appendAudit('unban_ip', auth.key, cleanIp, {});
-    emitAdminSnapshot();
-  });
-
-  socket.on('admin_revoke_session', ({ token } = {}) => {
-    const auth = isAdminSocket(socket);
-    if (!auth) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
-    const tok = String(token || '').trim();
-    if (tok === socket.data?.authToken) return socket.emit('admin_error', { message: 'Kendi oturumunu kapatamazsın.' });
-    const sess = sessionTokens.get(tok);
-    if (!sess) return socket.emit('admin_error', { message: 'Oturum bulunamadı.' });
-    const sock = sess.socketId ? io.sockets.sockets.get(sess.socketId) : null;
-    if (sock) {
-      sock.data.authToken = null;
-      kickSocketFromGame(sock, 'Oturumun admin tarafından kapatıldı.');
-      sock.emit('auth_result', { ok: false, message: 'Oturumun kapatıldı.' });
-    }
-    sessionTokens.delete(tok);
-    appendAudit('revoke_session', auth.key, sess.key, {});
     emitAdminSnapshot();
   });
 
@@ -1025,44 +602,22 @@ io.on('connection', (socket) => {
     const auth = isAdminSocket(socket);
     if (!auth) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
     const key = String(targetKey || '').trim().toLowerCase();
-    const target = usersDb[key];
-    if (!target) return socket.emit('admin_error', { message: 'Kullanıcı bulunamadı.' });
+    if (!key || !usersDb[key]) return socket.emit('admin_error', { message: 'Kullanıcı bulunamadı.' });
     if (key === auth.key) return socket.emit('admin_error', { message: 'Kendi admin hesabını silemezsin.' });
 
-    const deletedUsername = target.username;
-    const deletedRole = target.role;
-    for (const [tok, sess] of sessionTokens.entries()) {
-      if (sess.key === key) {
-        const sock = sess.socketId ? io.sockets.sockets.get(sess.socketId) : null;
-        if (sock) {
-          sock.data.authToken = null;
-          kickSocketFromGame(sock, 'Hesabın admin tarafından silindi.');
-          sock.emit('auth_result', { ok: false, message: 'Hesabın silindi.' });
-        }
-        sessionTokens.delete(tok);
+    for (const s of io.sockets.sockets.values()) {
+      if (s.data?.authToken && sessionTokens.get(s.data.authToken) === key) {
+        s.data.authToken = null;
+        kickSocketFromGame(s, 'Hesabın admin tarafından silindi.');
+        s.emit('auth_result', { ok: false, message: 'Hesabın silindi.' });
       }
     }
-    emitAdminLive();
+    for (const [tok, k] of sessionTokens.entries()) {
+      if (k === key) sessionTokens.delete(tok);
+    }
     delete usersDb[key];
     saveUsers();
     emitLeaderboard(io);
-    appendAudit('delete_user', auth.key, key, { username: deletedUsername, role: deletedRole });
-    emitAdminSnapshot();
-  });
-
-  socket.on('admin_clear_audit', () => {
-    const auth = isAdminSocket(socket);
-    if (!auth) return socket.emit('admin_error', { message: 'Admin yetkisi gerekli.' });
-    auditLogs = [{
-      id: `${Date.now()}-clr`,
-      timestamp: new Date().toISOString(),
-      action: 'clear_audit',
-      actor: auth.user.username,
-      actorKey: auth.key,
-      target: 'admin_audit.json',
-      details: {}
-    }];
-    saveAudit();
     emitAdminSnapshot();
   });
 });
@@ -1082,5 +637,4 @@ setInterval(() => {
 }, 1000);
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`Admin Paneli aktif: http://localhost:${PORT}`));
-server.listen(PORT, () => console.log(`Efsane Kafa Topu V3 aktif: http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`Kafa Topu V2 aktif: http://localhost:${PORT}`));
