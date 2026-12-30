@@ -42,6 +42,15 @@
     document.getElementById('heroSubmitBtn').textContent = isReg ? 'Ücretsiz Kayıt Ol ve Oyna' : 'Giriş Yap ve Oyna';
     document.getElementById('heroPass').autocomplete = isReg ? 'new-password' : 'current-password';
   }
+  function promptAuthRequired(message) {
+    const msg = message || 'Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.';
+    document.getElementById('heroAuthStatus').textContent = msg;
+    document.getElementById('authStatus').textContent = msg;
+    document.getElementById('queueText').textContent = msg;
+    setModeTab('match');
+    overlay.classList.remove('hidden');
+    document.getElementById('heroAuthCard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
   function submitAuth(type, username, password) {
     const cleanUser = String(username || '').trim();
     const cleanPass = String(password || '');
@@ -412,14 +421,11 @@
 
   document.getElementById('queueJoinBtn').onclick = () => {
     if (!currentProfile) {
-      setModeTab('match');
-      overlay.classList.remove('hidden');
-      document.getElementById('heroAuthCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      document.getElementById('heroAuthStatus').textContent = 'Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir. Önce ücretsiz kayıt ol veya giriş yap.';
+      promptAuthRequired('Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir. Önce ücretsiz kayıt ol veya giriş yap.');
       return;
     }
     mode = 'match';
-    socket?.emit('queue_join', { guestName: currentProfile.username });
+    socket?.emit('queue_join');
   };
   document.getElementById('queueLeaveBtn').onclick = () => socket?.emit('queue_leave');
   document.getElementById('readyBtn').onclick = () => { isReady = !isReady; document.getElementById('readyBtn').textContent = isReady ? 'Hazır (İptal)' : 'Hazırım'; socket?.emit('set_ready', isReady); };
@@ -503,6 +509,9 @@
       if (savedAuth) socket.emit('auth_resume', { token: savedAuth });
       document.getElementById('statusText').textContent = 'Sunucuya bağlandı.';
     });
+    socket.on('auth_required', (err) => {
+      promptAuthRequired(err?.message);
+    });
     socket.on('auth_result', (res) => {
       if (res.ok && res.token) localStorage.setItem(TOKEN_KEY, res.token);
       else if (!res.ok && !res.silent) localStorage.removeItem(TOKEN_KEY);
@@ -529,7 +538,7 @@
         ? `Eşleşildi! Rakip: ${st.opponent} (${st.code})`
         : st.queued
           ? `Rakip aranıyor... (${st.position}/${st.queueSize})`
-          : 'Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.';
+          : (st.message || 'Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.');
     });
     socket.on('room_joined', ({ code, side, opponent, chatHistory }) => {
       mode = 'match'; onlineRoom = code; mySide = side; isReady = false; rematchSent = false; rematchState = { p1: false, p2: false }; updateRematchUI();
