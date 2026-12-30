@@ -35,7 +35,6 @@
     }
     .hidden-panel { display: none !important; }
 
-    /* Anasayfa Kayıt Hero */
     .home-hero {
       padding: 22px; display: flex; flex-direction: column; gap: 16px;
       background: linear-gradient(155deg, rgba(220, 38, 38, 0.18), rgba(15, 23, 42, 0.9));
@@ -64,7 +63,6 @@
       background: rgba(22, 101, 52, 0.24); border: 1px solid rgba(134, 239, 172, 0.45);
     }
 
-    /* HUD */
     .hud { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 11px 18px; }
     .side { display: flex; align-items: center; gap: 8px; font-weight: 800; }
     .side.right { justify-content: flex-end; }
@@ -90,7 +88,6 @@
     .pill { padding: 7px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; background: rgba(255, 255, 255, 0.12); border: 1px solid var(--border); color: #fff; cursor: pointer; }
     .pill.active { background: linear-gradient(135deg, #dc2626, #ff3b5c); border-color: #fff; }
 
-    /* Yetenekler */
     .skills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 10px 14px; }
     .skill { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px; padding: 8px 10px; }
     .skill-top { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
@@ -99,7 +96,6 @@
     .skill button { margin-top: 6px; width: 100%; padding: 6px; border: 0; border-radius: 8px; font-size: 11px; font-weight: 800; color: #fff; background: rgba(255, 255, 255, 0.15); cursor: pointer; }
     .skill button.ready { background: var(--red-bright); box-shadow: 0 0 16px rgba(255, 59, 92, 0.7); }
 
-    /* Saha & Overlay */
     .stage { position: relative; width: min(980px, 100%); aspect-ratio: 960 / 520; z-index: 2; }
     canvas { width: 100%; height: 100%; display: block; border-radius: 20px; border: 1px solid var(--border); }
     .toast { position: absolute; top: 16%; left: 50%; transform: translate(-50%, -50%) scale(0.92); padding: 10px 24px; border-radius: 999px; background: linear-gradient(135deg, #dc2626, #991b1b); border: 2px solid #fff; font-weight: 900; font-size: 24px; opacity: 0; pointer-events: none; transition: 0.18s ease; }
@@ -127,7 +123,6 @@
     .rematch-badge.accepted { background: linear-gradient(135deg, #dc2626, #ff3b5c); border-color: #fff; }
     .status { font-size: 12px; color: var(--muted); min-height: 16px; }
 
-    /* Dokunmatik & Sohbet */
     .touch-pad { width: min(980px, 100%); padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; touch-action: none; }
     .touch-group { display: flex; gap: 10px; }
     .touch-btn { min-width: 82px; padding: 13px 16px; border-radius: 14px; font-size: 14px; font-weight: 900; color: #fff; background: rgba(255, 255, 255, 0.12); border: 1px solid var(--border); touch-action: none; }
@@ -141,7 +136,6 @@
     .chips { display: flex; gap: 6px; flex-wrap: wrap; }
     .chip { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.08); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
 
-    /* Modal */
     .modal-backdrop { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(2, 6, 23, 0.8); backdrop-filter: blur(8px); }
     .modal-backdrop.show { display: flex; }
     .modal-card { width: min(920px, 100%); max-height: 90vh; overflow-y: auto; padding: 20px; background: var(--glass-strong); display: flex; flex-direction: column; gap: 12px; }
@@ -158,8 +152,6 @@
     .pill-loss { color: #fca5a5; font-weight: 800; }
     .pill-draw { color: #fde047; font-weight: 800; }
     .mini { padding: 5px 9px; font-size: 11px; border-radius: 8px; }
-    .dot-on { color: #86efac; font-weight: 800; }
-    .dot-off { color: #94a3b8; font-weight: 700; }
 
     @media (max-width: 780px) {
       .hud { grid-template-columns: 1fr; text-align: center; }
@@ -169,7 +161,6 @@
   </style>
 </head>
 <body>
-  <!-- ANASAYFA: ÜCRETSİZ KAYIT OL / GİRİŞ KARTI -->
   <section class="glass home-hero" id="homeSection" aria-label="Efsane Kafa Topu V3 Anasayfa">
     <div class="hero-top">
       <div>
@@ -213,7 +204,6 @@
     </div>
   </section>
 
-  <!-- OYUN HUD -->
   <div class="glass hud">
     <div class="side"><span class="tag">P1</span><span id="p1Name">Kırmızı</span></div>
     <div class="hud-center">
@@ -231,7 +221,6 @@
     <div class="side right"><span id="p2Name">AI Rakip</span><span class="tag blue">P2</span></div>
   </div>
 
-  <!-- YETENEKLER -->
   <div class="glass skills">
     <div class="skill">
       <div class="skill-top"><span>🔥 Süper Şut (E)</span><span id="pctPower">0%</span></div>
@@ -250,7 +239,6 @@
     </div>
   </div>
 
-  <!-- SAHA -->
   <div class="stage">
     <canvas id="c" width="960" height="520"></canvas>
     <div class="toast" id="toast">GOL!</div>
@@ -309,7 +297,6 @@
     </div>
   </div>
 
-  <!-- DOKUNMATİK KONTROLLER -->
   <div class="glass touch-pad" id="touchPad" aria-label="Oyun Kontrolleri">
     <div class="touch-group">
       <button type="button" class="touch-btn" id="btnLeft">← Sol</button>
@@ -321,7 +308,6 @@
     </div>
   </div>
 
-  <!-- ODA SOHBETİ -->
   <div class="glass chat-box">
     <div class="chat-log" id="chatLog"><div class="chat-row">Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.</div></div>
     <div class="chips" id="quickChips">
@@ -337,7 +323,6 @@
     </form>
   </div>
 
-  <!-- PROFİL, LİDERLİK & V3 ADMİN MODALI -->
   <div class="modal-backdrop" id="profileModal" aria-hidden="true">
     <div class="glass modal-card">
       <div class="modal-head">
@@ -410,87 +395,5 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/javascript.js"></script>
-  <script>
-    (() => {
-      const form = document.getElementById('heroAuthForm');
-      const tabReg = document.getElementById('heroTabRegister');
-      const tabLog = document.getElementById('heroTabLogin');
-      const submitBtn = document.getElementById('heroSubmitBtn');
-      const statusEl = document.getElementById('heroAuthStatus');
-      const authCard = document.getElementById('heroAuthCard');
-      const loggedCard = document.getElementById('heroLoggedCard');
-      const memberName = document.getElementById('heroMemberName');
-      const enterBtn = document.getElementById('enterGameBtn');
-      const logoutBtn = document.getElementById('heroLogoutBtn');
-      const TOKEN_KEY = 'kt_v3_token';
-      let mode = 'register';
-
-      function syncTabs(next) {
-        mode = next === 'login' ? 'login' : 'register';
-        const isReg = mode === 'register';
-        tabReg?.classList.toggle('ghost', !isReg);
-        tabLog?.classList.toggle('ghost', isReg);
-        if (submitBtn) submitBtn.textContent = isReg ? 'Ücretsiz Kayıt Ol ve Oyna' : 'Giriş Yap ve Oyna';
-      }
-
-      function applyLoggedState(profile) {
-        if (!profile?.username) {
-          authCard?.classList.remove('hidden-panel');
-          loggedCard?.classList.add('hidden-panel');
-          return;
-        }
-        authCard?.classList.add('hidden-panel');
-        loggedCard?.classList.remove('hidden-panel');
-        if (memberName) memberName.textContent = `${profile.username} (${profile.role || 'user'})`;
-        const p1 = document.getElementById('p1Name');
-        if (p1) p1.textContent = profile.username;
-      }
-
-      tabReg?.addEventListener('click', () => syncTabs('register'));
-      tabLog?.addEventListener('click', () => syncTabs('login'));
-
-      form?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const username = (document.getElementById('heroUser')?.value || '').trim();
-        const password = document.getElementById('heroPass')?.value || '';
-        if (username.length < 2) {
-          if (statusEl) statusEl.textContent = 'Kullanıcı adı en az 2 karakter olmalı.';
-          return;
-        }
-        if (password.length < 4) {
-          if (statusEl) statusEl.textContent = 'Şifre en az 4 karakter olmalı.';
-          return;
-        }
-        if (statusEl) statusEl.textContent = mode === 'login' ? 'Giriş yapılıyor...' : 'Kayıt oluşturuluyor...';
-
-        try {
-          const res = await fetch(mode === 'login' ? '/api/auth/login' : '/api/auth/register', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password })
-          });
-          const data = await res.json().catch(() => ({ ok: false, message: 'Sunucu yanıtı okunamadı.' }));
-          if (data?.ok) {
-            if (data.token) localStorage.setItem(TOKEN_KEY, data.token);
-            applyLoggedState(data.profile || { username, role: 'user' });
-            document.getElementById('overlay')?.classList.remove('hidden');
-          }
-          if (statusEl) statusEl.textContent = data?.message || (data?.ok ? 'Giriş başarılı.' : 'İşlem başarısız.');
-        } catch (_) {
-          if (statusEl) statusEl.textContent = 'Sunucuya bağlanılamadı.';
-        }
-      });
-
-      enterBtn?.addEventListener('click', () => {
-        document.getElementById('overlay')?.classList.remove('hidden');
-        document.querySelector('.stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      });
-
-      logoutBtn?.addEventListener('click', () => {
-        localStorage.removeItem(TOKEN_KEY);
-        applyLoggedState(null);
-      });
-    })();
-  </script>
 </body>
 </html>
