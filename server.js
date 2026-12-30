@@ -1,8 +1,7 @@
 (() => {
   const W = 960, H = 520, GROUND = 446, GOAL_W = 84, GOAL_H = 156, GOAL_TOP = GROUND - GOAL_H;
   const BALL_R = 17, PLAYER_R = 28, POST_R = 8, FIXED_DT = 1 / 60;
-  const TOKEN_KEY = 'kt_v3_token';
-  const AUTH_SUPPRESS_MS = 4000;
+  const GUEST_NAME_KEY = 'kt_v3_guest_name';
 
   const canvas = document.getElementById('c');
   const ctx = canvas?.getContext('2d');
@@ -28,18 +27,31 @@
   const bubbles = { p1: null, p2: null };
   const matchStats = { post: 0, superShot: 0 };
 
-  let authMode = 'register';
-  let authBusy = false;
-  let authTimer = null;
-  let pendingAuth = null;
-  let authEpoch = 0;
-  let suppressResumeUntil = 0;
   let lastSyncSentAt = 0;
   let mode = 'match', onlineRoom = null, mySide = 'p1', isReady = false, rematchSent = false;
   let rematchState = { p1: false, p2: false }, running = false, goalPauseUntil = 0, goalBadgeTimer = null;
-  let acc = 0, lastTs = performance.now(), trail = [], currentProfile = null;
+  let acc = 0, lastTs = performance.now(), trail = [];
   let lbData = { rows: [], allUsers: [], totalPlayers: 0 };
   let adminSnapshot = { users: [], rooms: [], activeSessions: [], ipBans: [], auditLogs: [] };
+
+  function getOrCreateGuestName() {
+    try {
+      const existing = localStorage.getItem(GUEST_NAME_KEY);
+      if (existing && existing.trim()) return existing.trim().slice(0, 16);
+      const created = `Oyuncu_${Math.floor(1000 + Math.random() * 9000)}`;
+      localStorage.setItem(GUEST_NAME_KEY, created);
+      return created;
+    } catch (_) {
+      return 'Oyuncu';
+    }
+  }
+
+  let currentProfile = {
+    username: getOrCreateGuestName(),
+    role: 'user',
+    stats: { played: 0, wins: 0, draws: 0, losses: 0, points: 0, goalsFor: 0, goalsAgainst: 0 },
+    matches: []
+  };
 
   function escapeHtml(value) {
     return String(value ?? '')
@@ -50,18 +62,6 @@
       .replace(/'/g, '&#39;');
   }
 
-  function logAuthDebug(step, payload = {}) {
-    console.log(`[KT_AUTH][${step}]`, {
-      socketConnected: Boolean(socket?.connected),
-      socketId: socket?.id || null,
-      authEpoch,
-      currentProfile: currentProfile?.username || null,
-      workspaceHidden: document.getElementById('gameWorkspace')?.classList.contains('hidden-panel'),
-      homeHidden: document.getElementById('homeSection')?.classList.contains('hidden-panel'),
-      ...payload
-    });
-  }
-
   function makePlayer(side) {
     const left = side === 'p1';
     return {
@@ -70,6 +70,7 @@
       armedPower: false, frozenUntil: 0, giantUntil: 0
     };
   }
+
   const state = {
     timeLeft: 60, score: [0, 0], simTime: 0, diff: 'medium',
     ball: { x: W / 2, y: GROUND - 170, vx: 0, vy: 0, spin: 0, fire: false },
@@ -79,19 +80,6 @@
   function setText(id, val) {
     const el = document.getElementById(id);
     if (el) el.textContent = String(val);
-  }
-
-  function setAuthStatus(msg) {
-    setText('heroAuthStatus', msg);
-    setText('authStatus', msg);
-  }
-
-  function setAuthBusy(busy) {
-    authBusy = busy;
-    for (const id of ['heroSubmitBtn', 'registerBtn', 'loginBtn']) {
-      const btn = document.getElementById(id);
-      if (btn) btn.disabled = busy;
-    }
   }
 
   function showToast(text) {
@@ -107,227 +95,18 @@
     if (clean) bubbles[side === 'p2' ? 'p2' : 'p1'] = { text: clean, expiresAt: performance.now() + 2000 };
   }
 
-  function setAuthMode(next) {
-    authMode = next === 'login' ? 'login' : 'register';
-    const isReg = authMode === 'register';
-    document.getElementById('heroTabRegister')?.classList.toggle('ghost', !isReg);
-    document.getElementById('heroTabLogin')?.classList.toggle('ghost', isReg);
-    setText('heroSubmitBtn', isReg ? 'Ücretsiz Kayıt Ol ve Oyna' : 'Giriş Yap ve Oyna');
-    const pass = document.getElementById('heroPass');
-    if (pass) pass.autocomplete = isReg ? 'new-password' : 'current-password';
-  }
-
-  function clearStoredAuthToken(reason = 'manual') {
-    try {
-      localStorage.removeItem(TOKEN_KEY);
-    } catch (_) {
-      // Storage erişimi kısıtlıysa sessiz geç
-    }
-    logAuthDebug('token_cleared', { reason });
-  }
-
-  function forceShowGameScreen(profile) {
+  function openGameScreen(options = { autoOpenLobby: true }) {
     const workspace = document.getElementById('gameWorkspace');
     const heroSection = document.getElementById('homeSection');
-    const modal = document.getElementById('profileModal');
+    const authBox = document.getElementById('authBox');
 
-    workspace?.classList.remove('hidden-panel');
     heroSection?.classList.add('hidden-panel');
-    modal?.classList.remove('show');
-    modal?.setAttribute('aria-hidden', 'true');
-
-    if (profile?.username) {
-      setText('p1Name', profile.username);
-    }
-  }
-
-  function forceShowHomeGate() {
-    const workspace = document.getElementById('gameWorkspace');
-    const heroSection = document.getElementById('homeSection');
-    running = false;
-    onlineRoom = null;
-    isReady = false;
-    workspace?.classList.add('hidden-panel');
-    heroSection?.classList.remove('hidden-panel');
-  }
-
-  function resetAuthFlow(options = { clearToken: true, showGate: true, reason: 'reset' }) {
-    authEpoch += 1;
-    clearTimeout(authTimer);
-    authTimer = null;
-    pendingAuth = null;
-    authBusy = false;
-    setAuthBusy(false);
-
-    if (options.clearToken) clearStoredAuthToken(options.reason);
-    if (options.showGate) {
-      currentProfile = null;
-      forceShowHomeGate();
-    }
-    return authEpoch;
-  }
-
-  function openGameAfterAuth(profile, options = { autoOpenLobby: true, scrollToStage: true }) {
-    if (!profile?.username) return;
-    currentProfile = profile;
-    forceShowGameScreen(profile);
+    authBox?.classList.add('hidden-panel');
+    workspace?.classList.remove('hidden-panel');
+    setText('p1Name', currentProfile.username);
+    setText('queueJoinBtn', 'Rakip Bul');
 
     if (options.autoOpenLobby) overlay?.classList.remove('hidden');
-    if (options.scrollToStage) {
-      const target = document.getElementById('gameWorkspace') || document.querySelector('.stage');
-      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }
-
-  function promptAuthRequired(message) {
-    resetAuthFlow({ clearToken: false, showGate: true, reason: 'auth_required' });
-    const msg = message || 'Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir. Önce giriş yap veya ücretsiz kayıt ol.';
-    setAuthStatus(msg);
-    document.getElementById('heroAuthCard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
-
-  function requestIsolatedAuthResume(source = 'connect') {
-    if (authBusy || pendingAuth) {
-      logAuthDebug('resume_skipped_busy', { source });
-      return;
-    }
-    if (Date.now() < suppressResumeUntil) {
-      logAuthDebug('resume_skipped_suppressed', { source, remainingMs: suppressResumeUntil - Date.now() });
-      return;
-    }
-    let savedAuth = '';
-    try {
-      savedAuth = localStorage.getItem(TOKEN_KEY) || '';
-    } catch (_) {
-      savedAuth = '';
-    }
-    if (!savedAuth) return;
-
-    const resumeEpoch = authEpoch;
-    logAuthDebug('resume_emitted', { source, resumeEpoch });
-    socket?.emit('auth_resume', { token: savedAuth, epoch: resumeEpoch });
-  }
-
-  async function tryRestAuth(type, username, password) {
-    const endpoint = type === 'login' ? '/api/auth/login' : '/api/auth/register';
-    logAuthDebug('rest_request', { type, endpoint, username });
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password })
-    });
-    const data = await res.json().catch(() => ({ ok: false, message: `Sunucu hatası (${res.status})` }));
-    logAuthDebug('rest_response', { status: res.status, data });
-    if (!res.ok && !data.message) data.message = `Sunucu hatası (${res.status})`;
-    return data;
-  }
-
-  function handleAuthResponse(res, meta = {}) {
-    const source = meta?.source || res?.source || 'auth';
-    const responseEpoch = Number(meta?.epoch ?? res?.epoch ?? authEpoch);
-
-    if (source === 'resume' && (authBusy || pendingAuth || responseEpoch !== authEpoch)) {
-      logAuthDebug('resume_stale_ignored', { responseEpoch, authEpoch, res });
-      return;
-    }
-
-    clearTimeout(authTimer);
-    authTimer = null;
-    const activePending = pendingAuth;
-    pendingAuth = null;
-    setAuthBusy(false);
-    logAuthDebug('handle_auth_response', { source, responseEpoch, res });
-
-    if (res?.ok && res.token) {
-      try {
-        localStorage.setItem(TOKEN_KEY, res.token);
-      } catch (_) {
-        // Storage erişimi kısıtlıysa sessiz geç
-      }
-    } else if (!res?.ok && !res?.silent && source !== 'resume') {
-      clearStoredAuthToken('auth_failed');
-    }
-
-    if (res?.message) setAuthStatus(res.message);
-
-    if (res?.ok) {
-      const fallbackUser = (
-        document.getElementById('heroUser')?.value ||
-        document.getElementById('authUser')?.value ||
-        activePending?.username ||
-        'Oyuncu'
-      ).trim();
-      const profile = res.profile || {
-        username: fallbackUser,
-        role: 'user',
-        stats: { played: 0, wins: 0, draws: 0, losses: 0, points: 0, goalsFor: 0, goalsAgainst: 0 },
-        matches: []
-      };
-
-      currentProfile = profile;
-      renderProfile(profile);
-      openGameAfterAuth(profile, { autoOpenLobby: true, scrollToStage: true });
-
-      requestAnimationFrame(() => {
-        forceShowGameScreen(profile);
-        overlay?.classList.remove('hidden');
-      });
-
-      if (socket?.connected) {
-        socket.emit('get_profile');
-        socket.emit('get_leaderboard');
-      }
-      logAuthDebug('after_open_game', { username: profile.username });
-      showToast('HOŞ GELDİN!');
-      return;
-    }
-
-    if (source !== 'resume' || !currentProfile) {
-      renderProfile(null);
-    }
-  }
-
-  function submitAuth(type, username, password) {
-    if (authBusy) return;
-    const cleanUser = String(username || '').trim();
-    const cleanPass = String(password || '');
-    if (cleanUser.length < 2) { setAuthStatus('Kullanıcı adı en az 2 karakter olmalı.'); return; }
-    if (cleanPass.length < 4) { setAuthStatus('Şifre en az 4 karakter olmalı.'); return; }
-
-    const requestEpoch = resetAuthFlow({
-      clearToken: true,
-      showGate: false,
-      reason: type === 'register' ? 'before_register' : 'before_login'
-    });
-    suppressResumeUntil = Date.now() + AUTH_SUPPRESS_MS;
-
-    logAuthDebug('submit_auth', { type, username: cleanUser, requestEpoch });
-    setAuthBusy(true);
-    pendingAuth = { type, username: cleanUser, password: cleanPass, epoch: requestEpoch };
-    setAuthStatus(type === 'login' ? 'Giriş yapılıyor...' : 'Kayıt oluşturuluyor...');
-    const eventName = type === 'login' ? 'auth_login' : 'auth_register';
-
-    const runRest = () => tryRestAuth(type, cleanUser, cleanPass)
-      .then((data) => handleAuthResponse(data, { source: 'rest', epoch: requestEpoch }))
-      .catch((err) => {
-        if (requestEpoch !== authEpoch) return;
-        logAuthDebug('rest_error', { error: err?.message || String(err), requestEpoch });
-        pendingAuth = null;
-        setAuthBusy(false);
-        setAuthStatus('Sunucuya bağlanılamadı. server.js auth rotalarını kontrol edin.');
-      });
-
-    if (socket && socket.connected) {
-      socket.emit(eventName, { username: cleanUser, password: cleanPass, epoch: requestEpoch });
-      authTimer = setTimeout(() => {
-        if (authBusy && pendingAuth?.epoch === requestEpoch) {
-          logAuthDebug('socket_timeout_fallback', { eventName, requestEpoch });
-          runRest();
-        }
-      }, 4500);
-      return;
-    }
-    runRest();
   }
 
   function updateRematchUI() {
@@ -371,7 +150,6 @@
   }
 
   function startAiMatch() {
-    if (!currentProfile) return promptAuthRequired();
     if (onlineRoom && socket?.connected) socket.emit('leave_room');
     onlineRoom = null;
     mode = 'ai'; mySide = 'p1';
@@ -387,7 +165,7 @@
   }
 
   function useSkill(name) {
-    if (!running || !currentProfile) return;
+    if (!running) return;
     const mine = state[mySide] || state.p1;
     const opp = mySide === 'p1' ? state.p2 : state.p1;
     if (name === 'power' && mine.bars.power >= 100) {
@@ -624,37 +402,25 @@
   }
 
   function renderProfile(profile) {
-    currentProfile = profile;
+    if (profile?.username) currentProfile = profile;
     const btn = document.getElementById('openProfileBtn');
-    const authBox = document.getElementById('authBox'), userCard = document.getElementById('userCard');
-    const isAdmin = Boolean(profile && profile.role === 'admin');
+    const isAdmin = Boolean(currentProfile?.role === 'admin');
     document.getElementById('tabAdminBtn')?.classList.toggle('hidden-panel', !isAdmin);
-    const tabs = document.getElementById('modalTabs');
-    if (tabs) tabs.style.gridTemplateColumns = isAdmin ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)';
-    if (!isAdmin && !document.getElementById('adminPanel')?.classList.contains('hidden-panel')) switchModalTab('profile');
-
-    if (!profile) {
-      if (btn) { btn.textContent = '👤 Profil'; btn.classList.remove('active'); }
-      authBox?.classList.remove('hidden-panel'); userCard?.classList.add('hidden-panel');
-      setText('queueJoinBtn', 'Kayıt Ol / Giriş');
-      forceShowHomeGate();
-      renderLeaderboard(lbData);
-      return;
+    if (btn) {
+      btn.textContent = isAdmin ? `🛡️ ${currentProfile.username}` : `👤 ${currentProfile.username}`;
+      btn.classList.add('active');
     }
-
-    if (btn) { btn.textContent = isAdmin ? `🛡️ ${profile.username}` : `👤 ${profile.username}`; btn.classList.add('active'); }
-    authBox?.classList.add('hidden-panel'); userCard?.classList.remove('hidden-panel');
-    setText('p1Name', profile.username);
+    setText('p1Name', currentProfile.username);
     setText('queueJoinBtn', 'Rakip Bul');
-    setText('userTitle', `${profile.username} (${profile.role || 'user'})`);
-    setText('kPlayed', profile.stats?.played ?? 0);
-    setText('kWins', profile.stats?.wins ?? 0);
-    setText('kPoints', profile.stats?.points ?? 0);
-    setText('kGoals', `${profile.stats?.goalsFor ?? 0}-${profile.stats?.goalsAgainst ?? 0}`);
+    setText('userTitle', `${currentProfile.username} (${currentProfile.role || 'user'})`);
+    setText('kPlayed', currentProfile.stats?.played ?? 0);
+    setText('kWins', currentProfile.stats?.wins ?? 0);
+    setText('kPoints', currentProfile.stats?.points ?? 0);
+    setText('kGoals', `${currentProfile.stats?.goalsFor ?? 0}-${currentProfile.stats?.goalsAgainst ?? 0}`);
 
     const hb = document.getElementById('historyBody');
     if (hb) {
-      const matches = Array.isArray(profile.matches) ? profile.matches : [];
+      const matches = Array.isArray(currentProfile.matches) ? currentProfile.matches : [];
       hb.innerHTML = matches.length
         ? matches.map((m) => {
           const cls = m.result === 'win' ? 'pill-win' : m.result === 'loss' ? 'pill-loss' : 'pill-draw';
@@ -663,7 +429,7 @@
         }).join('')
         : '<tr><td colspan="3" class="status">Henüz maç yok.</td></tr>';
     }
-    forceShowGameScreen(profile);
+    openGameScreen({ autoOpenLobby: false });
     renderLeaderboard(lbData);
   }
 
@@ -680,7 +446,7 @@
     const myEntry = meLower ? lbData.allUsers.find((u) => u.username.toLowerCase() === meLower) : null;
     const list = q ? lbData.allUsers.filter((u) => u.username.toLowerCase().includes(q)) : lbData.rows;
     setText('lbTotalBadge', q ? `Kayıtlı: ${lbData.totalPlayers} • Eşleşen: ${list.length}` : `Kayıtlı: ${lbData.totalPlayers}`);
-    setText('lbMyRankBadge', !meLower ? 'Sıran: Giriş yap' : myEntry ? `Sıran: #${myEntry.rank} (${myEntry.points}p)` : 'Sıran: —');
+    setText('lbMyRankBadge', myEntry ? `Sıran: #${myEntry.rank} (${myEntry.points}p)` : 'Sıran: —');
     const body = document.getElementById('lbBody');
     if (!body) return;
     if (!list.length) { body.innerHTML = `<tr><td colspan="5" class="status">${q ? 'Eşleşme bulunamadı.' : 'Henüz oyuncu yok.'}</td></tr>`; return; }
@@ -712,20 +478,6 @@
     if (msg.side !== 'system') setOverheadBubble(msg.side, msg.text);
   }
 
-  document.getElementById('heroTabRegister')?.addEventListener('click', () => setAuthMode('register'));
-  document.getElementById('heroTabLogin')?.addEventListener('click', () => setAuthMode('login'));
-  document.getElementById('heroAuthForm')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    submitAuth(authMode, document.getElementById('heroUser')?.value, document.getElementById('heroPass')?.value);
-  });
-  const doLogout = () => {
-    resetAuthFlow({ clearToken: true, showGate: true, reason: 'logout' });
-    if (socket?.connected) socket.emit('auth_logout');
-    renderProfile(null);
-  };
-  document.getElementById('heroLogoutBtn')?.addEventListener('click', doLogout);
-  document.getElementById('logoutBtn')?.addEventListener('click', doLogout);
-
   document.getElementById('modeMatchBtn')?.addEventListener('click', () => setModeTab('match'));
   document.getElementById('modeAiBtn')?.addEventListener('click', () => setModeTab('ai'));
   document.getElementById('modeInfoBtn')?.addEventListener('click', () => document.getElementById('infoPanel')?.classList.toggle('hidden-panel'));
@@ -736,7 +488,6 @@
     profileModal?.classList.add('show');
     profileModal?.setAttribute('aria-hidden', 'false');
     if (socket?.connected) {
-      socket.emit('get_profile');
       socket.emit('get_leaderboard');
       if (currentProfile?.role === 'admin') socket.emit('admin_get_snapshot');
     }
@@ -754,14 +505,12 @@
   document.getElementById('lbSearch')?.addEventListener('input', () => renderLeaderboard(lbData));
   document.getElementById('lbClearBtn')?.addEventListener('click', () => { const i = document.getElementById('lbSearch'); if (i) i.value = ''; renderLeaderboard(lbData); });
 
-  document.getElementById('registerBtn')?.addEventListener('click', () => submitAuth('register', document.getElementById('authUser')?.value, document.getElementById('authPass')?.value));
-  document.getElementById('loginBtn')?.addEventListener('click', () => submitAuth('login', document.getElementById('authUser')?.value, document.getElementById('authPass')?.value));
-
   document.getElementById('queueJoinBtn')?.addEventListener('click', () => {
-    if (!currentProfile) return promptAuthRequired();
     mode = 'match';
-    if (socket?.connected) socket.emit('queue_join');
-    else setText('queueText', 'Sunucu bağlantısı bekleniyor...');
+    if (socket?.connected) {
+      socket.emit('guest_join', { username: currentProfile.username });
+      socket.emit('queue_join');
+    } else setText('queueText', 'Sunucu bağlantısı bekleniyor...');
   });
   document.getElementById('queueLeaveBtn')?.addEventListener('click', () => {
     if (socket?.connected) socket.emit('queue_leave');
@@ -786,13 +535,13 @@
     e.preventDefault(); const inp = document.getElementById('chatInput'); const txt = inp?.value.trim();
     if (!txt) return; inp.value = '';
     if (onlineRoom && socket?.connected) socket.emit('chat_message', txt);
-    else appendChat({ side: mySide, name: currentProfile?.username || 'Sen', text: txt });
+    else appendChat({ side: mySide, name: currentProfile.username, text: txt });
   });
   document.getElementById('quickChips')?.addEventListener('click', (e) => {
     const btn = e.target.closest('.chip'); if (!btn) return;
     const txt = btn.dataset.msg;
     if (onlineRoom && socket?.connected) socket.emit('chat_message', txt);
-    else appendChat({ side: mySide, name: currentProfile?.username || 'Sen', text: txt });
+    else appendChat({ side: mySide, name: currentProfile.username, text: txt });
   });
   document.getElementById('btnPower')?.addEventListener('click', () => useSkill('power'));
   document.getElementById('btnFreeze')?.addEventListener('click', () => useSkill('freeze'));
@@ -809,70 +558,21 @@
 
   if (socket) {
     socket.on('connect', () => {
-      logAuthDebug('socket_connect');
-      requestIsolatedAuthResume('connect');
+      socket.emit('guest_join', { username: currentProfile.username });
       socket.emit('get_leaderboard');
       setText('statusText', 'Sunucuya bağlandı (Socket.IO aktif).');
     });
     socket.on('reconnect', (attempt) => {
-      logAuthDebug('socket_reconnect', { attempt });
-      requestIsolatedAuthResume('reconnect');
+      socket.emit('guest_join', { username: currentProfile.username });
       setText('statusText', `Yeniden bağlandı (${attempt}).`);
     });
-    socket.on('disconnect', (reason) => {
-      logAuthDebug('socket_disconnect', { reason });
+    socket.on('disconnect', () => {
       setText('statusText', 'Bağlantı koptu, yeniden bağlanıyor...');
-      if (authBusy && pendingAuth) {
-        clearTimeout(authTimer);
-        const { type, username, password, epoch } = pendingAuth;
-        tryRestAuth(type, username, password)
-          .then((data) => handleAuthResponse(data, { source: 'rest', epoch }))
-          .catch(() => {
-            if (epoch !== authEpoch) return;
-            pendingAuth = null;
-            setAuthBusy(false);
-            setAuthStatus('Bağlantı koptu ve REST fallback başarısız oldu.');
-          });
-      }
     });
-    socket.on('connect_error', (err) => {
-      clearTimeout(authTimer);
-      logAuthDebug('socket_connect_error', { message: err?.message || 'connect_error' });
-      if (authBusy && pendingAuth) {
-        const { type, username, password, epoch } = pendingAuth;
-        tryRestAuth(type, username, password)
-          .then((data) => handleAuthResponse(data, { source: 'rest', epoch }))
-          .catch(() => {
-            if (epoch !== authEpoch) return;
-            pendingAuth = null;
-            setAuthBusy(false);
-            setAuthStatus('Sunucuya bağlanılamıyor. Render servisi uyanıyor olabilir.');
-          });
-        return;
-      }
-      setAuthStatus('Sunucuya bağlanılamıyor. Render servisi uyanıyor olabilir.');
+    socket.on('connect_error', () => {
+      setText('statusText', 'Sunucuya bağlanılamıyor. Render servisi uyanıyor olabilir.');
     });
-    socket.on('auth_required', (err) => {
-      logAuthDebug('auth_required', { err });
-      promptAuthRequired(err?.message);
-    });
-    socket.on('auth_result', (res) => {
-      const source = res?.source === 'resume' ? 'resume' : 'auth';
-      const incomingEpoch = res?.epoch;
-      const matchedEpoch =
-        incomingEpoch === undefined ||
-        incomingEpoch === null ||
-        Number(incomingEpoch) === authEpoch ||
-        (pendingAuth && Number(incomingEpoch) === Number(pendingAuth.epoch));
-
-      if (source === 'resume' && (authBusy || pendingAuth || !matchedEpoch)) {
-        logAuthDebug('resume_stale_ignored', { incomingEpoch, res });
-        return;
-      }
-
-      handleAuthResponse(res, { source, epoch: authEpoch });
-    });
-    socket.on('profile_data', renderProfile);
+    socket.on('profile_data', (p) => { if (p) renderProfile(p); });
     socket.on('leaderboard_data', renderLeaderboard);
     socket.on('admin_snapshot', renderAdminSnapshot);
     socket.on('admin_kicked', (err) => {
@@ -910,7 +610,7 @@
         ? `Eşleşildi! Rakip: ${st.opponent} (${st.code})`
         : st.queued
           ? `Rakip aranıyor... (${st.position}/${st.queueSize})`
-          : (st.message || 'Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.'));
+          : (st.message || 'Rakip aramak için Rakip Bul butonuna bas.'));
     });
     socket.on('room_joined', ({ code, side, opponent, chatHistory }) => {
       mode = 'match'; onlineRoom = code; mySide = side; isReady = false; rematchSent = false;
@@ -918,8 +618,8 @@
       const rBtn = document.getElementById('readyBtn'), lBtn = document.getElementById('leaveRoomBtn');
       if (rBtn) { rBtn.disabled = false; rBtn.textContent = 'Hazırım'; }
       if (lBtn) lBtn.disabled = false;
-      setText('p1Name', side === 'p1' ? (currentProfile?.username || 'Sen') : opponent);
-      setText('p2Name', side === 'p2' ? (currentProfile?.username || 'Sen') : opponent);
+      setText('p1Name', side === 'p1' ? currentProfile.username : opponent);
+      setText('p2Name', side === 'p2' ? currentProfile.username : opponent);
       const log = document.getElementById('chatLog'); if (log) log.innerHTML = '';
       (chatHistory || []).forEach(appendChat);
       setText('statusText', `Eşleşme odası ${code} hazır.`);
@@ -958,17 +658,7 @@
       setText('rematchText', `Maç bitti (${state.score[0]}-${state.score[1]})!`);
       updateRematchUI(); document.getElementById('rematchBox')?.classList.remove('hidden-panel'); overlay?.classList.remove('hidden');
     });
-  } else {
-    logAuthDebug('socket_missing');
-    setAuthStatus('Socket.IO istemcisi yüklenemedi (/socket.io/socket.io.js).');
   }
-
-  const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.get('reset_auth') === '1') {
-    resetAuthFlow({ clearToken: true, showGate: true, reason: 'query_reset' });
-    suppressResumeUntil = Date.now() + AUTH_SUPPRESS_MS;
-  }
-  window.resetAuthFlow = () => resetAuthFlow({ clearToken: true, showGate: true, reason: 'console_reset' });
 
   window.addEventListener('keydown', (e) => {
     const tag = document.activeElement?.tagName;
@@ -992,6 +682,6 @@
     document.querySelectorAll('.touch-btn.pressed').forEach((b) => b.classList.remove('pressed'));
   });
 
-  setAuthMode('register');
+  openGameScreen({ autoOpenLobby: true });
   requestAnimationFrame(loop);
 })();
