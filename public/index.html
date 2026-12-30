@@ -107,9 +107,9 @@
     .chip { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.08); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
     .modal-backdrop { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(2, 6, 23, 0.8); backdrop-filter: blur(8px); }
     .modal-backdrop.show { display: flex; }
-    .modal-card { width: min(760px, 100%); max-height: 88vh; overflow-y: auto; padding: 20px; background: var(--glass-strong); display: flex; flex-direction: column; gap: 12px; }
+    .modal-card { width: min(720px, 100%); max-height: 88vh; overflow-y: auto; padding: 20px; background: var(--glass-strong); display: flex; flex-direction: column; gap: 12px; }
     .modal-head { display: flex; justify-content: space-between; align-items: center; }
-    .modal-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .modal-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
     .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
     .kpi { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border); border-radius: 12px; padding: 10px; text-align: center; }
     .kpi strong { display: block; font-size: 18px; }
@@ -246,13 +246,12 @@
   <div class="modal-backdrop" id="profileModal" aria-hidden="true">
     <div class="glass modal-card">
       <div class="modal-head">
-        <h2>👤 Profil, Liderlik & Admin</h2>
+        <h2>👤 Profil & Liderlik</h2>
         <button type="button" class="ghost mini" id="closeModalBtn">Kapat</button>
       </div>
       <div class="modal-tabs">
         <button type="button" id="tabProfileBtn">👤 Profilim</button>
         <button type="button" class="ghost" id="tabLbBtn">🏆 Liderlik (Top 10)</button>
-        <button type="button" class="ghost" id="tabAdminBtn">🛡️ Admin</button>
       </div>
 
       <div id="profilePanel" class="box-card">
@@ -299,44 +298,6 @@
           <tbody id="lbBody"><tr><td colspan="5" class="status">Yükleniyor...</td></tr></tbody>
         </table>
       </div>
-
-      <div id="adminPanel" class="box-card hidden-panel">
-        <form id="adminLoginForm" class="row">
-          <input id="adminUserInput" maxlength="24" placeholder="Kullanıcı adı" autocomplete="username" />
-          <input id="adminPassInput" type="password" maxlength="64" placeholder="Şifre" autocomplete="current-password" />
-          <button type="submit">Giriş Yap</button>
-        </form>
-        <div class="status" id="adminAuthStatus">Admin oturumu kapalı.</div>
-        <div id="adminDashboard" class="hidden-panel" style="display:flex;flex-direction:column;gap:10px;">
-          <div class="row" style="justify-content:space-between;">
-            <strong id="adminSessionLabel">Admin</strong>
-            <div class="row">
-              <button type="button" class="ghost mini" id="adminRefreshBtn">Yenile</button>
-              <button type="button" class="danger mini" id="adminLogoutBtn">Çıkış</button>
-            </div>
-          </div>
-          <div class="kpi-grid">
-            <div class="kpi"><strong id="admSockets">0</strong><span>Soket</span></div>
-            <div class="kpi"><strong id="admQueue">0</strong><span>Kuyruk</span></div>
-            <div class="kpi"><strong id="admRooms">0</strong><span>Aktif Oda</span></div>
-            <div class="kpi"><strong id="admUsers">0</strong><span>Kayıtlı Üye</span></div>
-          </div>
-          <div class="box-card" style="padding:8px 10px;">
-            <div class="row" style="justify-content:space-between;">
-              <strong>Aktif Odalar</strong>
-              <span class="status" id="admServerTime">—</span>
-            </div>
-            <div id="admRoomsList" class="status">Aktif oda yok.</div>
-          </div>
-          <div class="box-card" style="padding:8px 10px;">
-            <strong>Admin Oturumları</strong>
-            <table class="table">
-              <thead><tr><th>Oturum</th><th>Kullanıcı</th><th>Soket</th><th>Bitiş</th><th>İşlem</th></tr></thead>
-              <tbody id="adminSessionsBody"><tr><td colspan="5" class="status">Oturum bekleniyor...</td></tr></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
     </div>
   </div>
 
@@ -359,7 +320,7 @@
       let mode = 'match', onlineRoom = null, mySide = 'p1', isReady = false, rematchSent = false;
       let rematchState = { p1: false, p2: false }, running = false, goalPauseUntil = 0, goalBadgeTimer = null;
       let acc = 0, lastTs = performance.now(), trail = [], currentProfile = null;
-      let lbData = { rows: [], allUsers: [], totalPlayers: 0 }, isAdminLoggedIn = false;
+      let lbData = { rows: [], allUsers: [], totalPlayers: 0 };
 
       function makePlayer(side) {
         const left = side === 'p1';
@@ -629,30 +590,6 @@
         }).join('');
       }
 
-      function renderAdminSessions(sessions = []) {
-        const body = document.getElementById('adminSessionsBody');
-        if (!sessions.length) { body.innerHTML = '<tr><td colspan="5" class="status">Aktif oturum yok.</td></tr>'; return; }
-        body.innerHTML = sessions.map((s) => {
-          const badge = s.isCurrent ? ' <span class="stat-badge">Bu Cihaz</span>' : '';
-          const exp = s.expiresAt ? new Date(s.expiresAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : '—';
-          return `<tr><td><code>${s.sessionId}</code>${badge}</td><td>${s.user || 'admin'}</td><td>${s.activeSockets ?? 0}</td><td>${exp}</td><td><button type="button" class="danger mini" data-revoke-session="${s.sessionId}">İptal Et</button></td></tr>`;
-        }).join('');
-      }
-
-      function renderAdminSnapshot(snap) {
-        if (!snap || typeof snap !== 'object') return;
-        document.getElementById('admSockets').textContent = String(snap.connectedSockets ?? 0);
-        document.getElementById('admQueue').textContent = String(snap.queueSize ?? 0);
-        document.getElementById('admRooms').textContent = String(Array.isArray(snap.rooms) ? snap.rooms.length : 0);
-        document.getElementById('admUsers').textContent = String(snap.totalUsers ?? 0);
-        document.getElementById('admServerTime').textContent = snap.serverTime ? `Güncel: ${new Date(snap.serverTime).toLocaleTimeString('tr-TR')}` : '—';
-        const roomsEl = document.getElementById('admRoomsList');
-        roomsEl.innerHTML = Array.isArray(snap.rooms) && snap.rooms.length
-          ? snap.rooms.map((r) => `<div><strong>${r.code}</strong> • ${(r.players || []).map((p) => `${p.side.toUpperCase()}:${p.name}`).join(' vs ')} • <strong>${(r.score || [0, 0]).join('-')}</strong> • ${r.timeLeft ?? 0}s</div>`).join('')
-          : 'Aktif oda yok.';
-        if (Array.isArray(snap.sessions)) renderAdminSessions(snap.sessions);
-      }
-
       function appendChat(msg) {
         const log = document.getElementById('chatLog'), row = document.createElement('div');
         row.className = 'chat-row';
@@ -668,21 +605,17 @@
 
       const profileModal = document.getElementById('profileModal');
       function switchModalTab(tab) {
-        const isLb = tab === 'lb', isAdmin = tab === 'admin';
-        document.getElementById('tabProfileBtn').classList.toggle('ghost', isLb || isAdmin);
+        const isLb = tab === 'lb';
+        document.getElementById('tabProfileBtn').classList.toggle('ghost', isLb);
         document.getElementById('tabLbBtn').classList.toggle('ghost', !isLb);
-        document.getElementById('tabAdminBtn').classList.toggle('ghost', !isAdmin);
-        document.getElementById('profilePanel').classList.toggle('hidden-panel', isLb || isAdmin);
+        document.getElementById('profilePanel').classList.toggle('hidden-panel', isLb);
         document.getElementById('lbPanel').classList.toggle('hidden-panel', !isLb);
-        document.getElementById('adminPanel').classList.toggle('hidden-panel', !isAdmin);
         if (isLb) socket?.emit('get_leaderboard');
-        if (isAdmin && isAdminLoggedIn) { socket?.emit('admin_get_snapshot'); socket?.emit('admin_list_sessions'); }
       }
       document.getElementById('openProfileBtn').onclick = () => { profileModal.classList.add('show'); socket?.emit('get_profile'); socket?.emit('get_leaderboard'); };
       document.getElementById('closeModalBtn').onclick = () => profileModal.classList.remove('show');
       document.getElementById('tabProfileBtn').onclick = () => switchModalTab('profile');
       document.getElementById('tabLbBtn').onclick = () => switchModalTab('lb');
-      document.getElementById('tabAdminBtn').onclick = () => switchModalTab('admin');
       document.getElementById('lbRefreshBtn').onclick = () => socket?.emit('get_leaderboard');
       document.getElementById('lbSearch').addEventListener('input', () => renderLeaderboard(lbData));
       document.getElementById('lbClearBtn').onclick = () => { document.getElementById('lbSearch').value = ''; renderLeaderboard(lbData); };
@@ -695,19 +628,6 @@
       document.getElementById('readyBtn').onclick = () => { isReady = !isReady; document.getElementById('readyBtn').textContent = isReady ? 'Hazır (İptal)' : 'Hazırım'; socket?.emit('set_ready', isReady); };
       document.getElementById('leaveRoomBtn').onclick = () => socket?.emit('leave_room');
       document.getElementById('startAiBtn').onclick = startAiMatch;
-
-      document.getElementById('adminLoginForm').onsubmit = (e) => {
-        e.preventDefault();
-        socket?.emit('admin_login', { username: document.getElementById('adminUserInput').value.trim(), password: document.getElementById('adminPassInput').value.trim() });
-      };
-      document.getElementById('adminRefreshBtn').onclick = () => { socket?.emit('admin_get_snapshot'); socket?.emit('admin_list_sessions'); };
-      document.getElementById('adminLogoutBtn').onclick = () => { localStorage.removeItem('kt_admin_token'); socket?.emit('admin_logout'); };
-      document.getElementById('adminSessionsBody').addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-revoke-session]');
-        if (!btn || !socket) return;
-        btn.disabled = true;
-        socket.emit('admin_revoke_session', { sessionId: btn.getAttribute('data-revoke-session') });
-      });
 
       document.getElementById('rematchBtn').onclick = () => {
         if (mode === 'ai') { startAiMatch(); return; }
@@ -758,8 +678,6 @@
         socket.on('connect', () => {
           const savedAuth = localStorage.getItem('kt_v2_token');
           if (savedAuth) socket.emit('auth_resume', { token: savedAuth });
-          const savedAdmin = localStorage.getItem('kt_admin_token');
-          if (savedAdmin) socket.emit('admin_resume', { token: savedAdmin });
           document.getElementById('statusText').textContent = 'Sunucuya bağlandı.';
         });
         socket.on('auth_result', (res) => {
@@ -770,24 +688,6 @@
         });
         socket.on('profile_data', renderProfile);
         socket.on('leaderboard_data', renderLeaderboard);
-        socket.on('admin_auth', ({ ok, username, token, message, silent }) => {
-          isAdminLoggedIn = Boolean(ok);
-          if (ok && token) localStorage.setItem('kt_admin_token', token);
-          else if (!ok && !silent) localStorage.removeItem('kt_admin_token');
-          document.getElementById('adminLoginForm').classList.toggle('hidden-panel', isAdminLoggedIn);
-          document.getElementById('adminDashboard').classList.toggle('hidden-panel', !isAdminLoggedIn);
-          document.getElementById('tabAdminBtn').classList.toggle('active', isAdminLoggedIn);
-          if (!silent && message) document.getElementById('adminAuthStatus').textContent = message;
-          if (isAdminLoggedIn) {
-            document.getElementById('adminSessionLabel').textContent = `Aktif Admin: ${username || 'admin'}`;
-            socket.emit('admin_get_snapshot'); socket.emit('admin_list_sessions');
-          } else renderAdminSessions([]);
-        });
-        socket.on('admin_snapshot', renderAdminSnapshot);
-        socket.on('admin_sessions_data', (payload = {}) => {
-          if (payload.message) document.getElementById('adminAuthStatus').textContent = payload.message;
-          renderAdminSessions(Array.isArray(payload.sessions) ? payload.sessions : []);
-        });
         socket.on('queue_status', (st) => {
           document.getElementById('queueJoinBtn').disabled = Boolean(st.queued);
           document.getElementById('queueLeaveBtn').disabled = !st.queued;
