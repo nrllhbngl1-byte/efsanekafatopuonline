@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Efsane Kafa Topu V3 — Anasayfa Kayıt, Online Eşleşme & Arena</title>
+  <title>Efsane Kafa Topu V3 — Ücretsiz Üyelik & Online 1v1 Arena</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
@@ -36,12 +36,12 @@
     .hidden-panel { display: none !important; }
 
     .home-hero {
-      padding: 22px; display: flex; flex-direction: column; gap: 16px;
+      padding: 24px; display: flex; flex-direction: column; gap: 16px;
       background: linear-gradient(155deg, rgba(220, 38, 38, 0.18), rgba(15, 23, 42, 0.9));
-      border-color: rgba(255, 59, 92, 0.4);
+      border-color: rgba(255, 59, 92, 0.42);
     }
     .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-    .hero-title { margin: 0; font-size: clamp(24px, 3.6vw, 34px); font-weight: 900; letter-spacing: -0.02em; }
+    .hero-title { margin: 0; font-size: clamp(24px, 3.6vw, 36px); font-weight: 900; letter-spacing: -0.02em; }
     .hero-title span { color: var(--red-bright); }
     .hero-sub { margin: 6px 0 0; font-size: 13.5px; color: #e2e8f0; max-width: 680px; line-height: 1.55; }
     .free-badge {
@@ -57,10 +57,10 @@
     .auth-desc { margin: 0; font-size: 12.5px; line-height: 1.55; color: #e2e8f0; }
     .seg-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .seg-btn { padding: 9px 12px; border-radius: 11px; font-size: 12.5px; font-weight: 800; }
-    .member-bar {
-      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
-      padding: 14px 16px; border-radius: 16px;
-      background: rgba(22, 101, 52, 0.24); border: 1px solid rgba(134, 239, 172, 0.45);
+
+    .game-workspace {
+      width: min(980px, 100%);
+      display: flex; flex-direction: column; gap: 14px;
     }
 
     .hud { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 11px 18px; }
@@ -96,7 +96,7 @@
     .skill button { margin-top: 6px; width: 100%; padding: 6px; border: 0; border-radius: 8px; font-size: 11px; font-weight: 800; color: #fff; background: rgba(255, 255, 255, 0.15); cursor: pointer; }
     .skill button.ready { background: var(--red-bright); box-shadow: 0 0 16px rgba(255, 59, 92, 0.7); }
 
-    .stage { position: relative; width: min(980px, 100%); aspect-ratio: 960 / 520; z-index: 2; }
+    .stage { position: relative; width: 100%; aspect-ratio: 960 / 520; z-index: 2; }
     canvas { width: 100%; height: 100%; display: block; border-radius: 20px; border: 1px solid var(--border); }
     .toast { position: absolute; top: 16%; left: 50%; transform: translate(-50%, -50%) scale(0.92); padding: 10px 24px; border-radius: 999px; background: linear-gradient(135deg, #dc2626, #991b1b); border: 2px solid #fff; font-weight: 900; font-size: 24px; opacity: 0; pointer-events: none; transition: 0.18s ease; }
     .toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
@@ -123,7 +123,7 @@
     .rematch-badge.accepted { background: linear-gradient(135deg, #dc2626, #ff3b5c); border-color: #fff; }
     .status { font-size: 12px; color: var(--muted); min-height: 16px; }
 
-    .touch-pad { width: min(980px, 100%); padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; touch-action: none; }
+    .touch-pad { width: 100%; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; touch-action: none; }
     .touch-group { display: flex; gap: 10px; }
     .touch-btn { min-width: 82px; padding: 13px 16px; border-radius: 14px; font-size: 14px; font-weight: 900; color: #fff; background: rgba(255, 255, 255, 0.12); border: 1px solid var(--border); touch-action: none; }
     .touch-btn.action { background: linear-gradient(135deg, #dc2626, #ff3b5c); border-color: rgba(255, 255, 255, 0.55); }
@@ -175,7 +175,7 @@
     <div class="hero-auth" id="heroAuthCard">
       <div class="hero-head">
         <strong>Anasayfa Kayıt & Giriş Ekranı</strong>
-        <span class="stat-badge">Online Eşleşme İçin Üyelik</span>
+        <span class="stat-badge">Kayıt Sonrası Oyun Ekranı Açılır</span>
       </div>
       <p class="auth-desc">
         Hemen ücretsiz hesap oluştur veya mevcut hesabınla giriş yap. İlk kayıt olan kullanıcı otomatik admin yetkisi alır.
@@ -189,139 +189,131 @@
         <input id="heroPass" type="password" maxlength="40" placeholder="Şifre (en az 4 karakter)" autocomplete="new-password" />
         <button type="submit" id="heroSubmitBtn">Ücretsiz Kayıt Ol ve Oyna</button>
       </form>
-      <div class="status" id="heroAuthStatus">Üye olduktan sonra lobi açılır ve online rakip arayabilirsin.</div>
-    </div>
-
-    <div class="member-bar hidden-panel" id="heroLoggedCard">
-      <div>
-        <strong id="heroMemberName">—</strong>
-        <div class="status" style="min-height:0" id="heroMemberSub">Kayıtlı kullanıcı • Online eşleşme aktif</div>
-      </div>
-      <div class="row">
-        <button type="button" id="enterGameBtn">🎮 Oyuna Giriş Yap</button>
-        <button type="button" class="danger mini" id="heroLogoutBtn">Çıkış</button>
-      </div>
+      <div class="status" id="heroAuthStatus">Üye olduğunda oyun ekranı ve maç lobisi otomatik açılır.</div>
     </div>
   </section>
 
-  <div class="glass hud">
-    <div class="side"><span class="tag">P1</span><span id="p1Name">Kırmızı</span></div>
-    <div class="hud-center">
-      <div class="hud-row">
-        <div class="scoreboard" id="scoreBox"><span id="s1">0</span><span class="clock" id="clock">60s</span><span id="s2">0</span></div>
-        <button type="button" class="pill" id="openProfileBtn">👤 Profil</button>
-        <button type="button" class="pill" id="openLobbyBtn">🎮 Lobi</button>
-      </div>
-      <div class="goal-badge" id="goalBadge">⚽ GOL</div>
-      <div class="stats-row">
-        <span class="stat-badge">🧱 Direk: <strong id="statPost">0</strong></span>
-        <span class="stat-badge">🔥 Süper Şut: <strong id="statSuper">0</strong></span>
-      </div>
-    </div>
-    <div class="side right"><span id="p2Name">AI Rakip</span><span class="tag blue">P2</span></div>
-  </div>
-
-  <div class="glass skills">
-    <div class="skill">
-      <div class="skill-top"><span>🔥 Süper Şut (E)</span><span id="pctPower">0%</span></div>
-      <div class="meter"><div class="fill" id="barPower"></div></div>
-      <button id="btnPower" type="button">SÜPER ŞUT KUR</button>
-    </div>
-    <div class="skill">
-      <div class="skill-top"><span>❄️ Dondur (Q)</span><span id="pctFreeze">0%</span></div>
-      <div class="meter"><div class="fill" id="barFreeze"></div></div>
-      <button id="btnFreeze" type="button">RAKİBİ DONDUR</button>
-    </div>
-    <div class="skill">
-      <div class="skill-top"><span>📏 Uzayan Boy (R)</span><span id="pctGiant">0%</span></div>
-      <div class="meter"><div class="fill" id="barGiant"></div></div>
-      <button id="btnGiant" type="button">BOY UZAT</button>
-    </div>
-  </div>
-
-  <div class="stage">
-    <canvas id="c" width="960" height="520"></canvas>
-    <div class="toast" id="toast">GOL!</div>
-    <div class="overlay" id="overlay">
-      <div class="glass panel">
-        <h2>MAÇ LOBİSİ <span>V3</span></h2>
-        <div class="mode-grid">
-          <button type="button" id="modeMatchBtn">⚡ Rastgele Eşleşme</button>
-          <button type="button" class="ghost" id="modeAiBtn">🤖 AI Mod</button>
-          <button type="button" class="ghost" id="modeInfoBtn">⌨️ Kontroller</button>
+  <main class="game-workspace hidden-panel" id="gameWorkspace" aria-label="Oyun Ekranı">
+    <div class="glass hud">
+      <div class="side"><span class="tag">P1</span><span id="p1Name">Kırmızı</span></div>
+      <div class="hud-center">
+        <div class="hud-row">
+          <div class="scoreboard" id="scoreBox"><span id="s1">0</span><span class="clock" id="clock">60s</span><span id="s2">0</span></div>
+          <button type="button" class="pill" id="openProfileBtn">👤 Profil</button>
+          <button type="button" class="pill" id="openLobbyBtn">🎮 Lobi</button>
+          <button type="button" class="pill" id="heroLogoutBtn">Çıkış</button>
         </div>
-        <div id="matchPanel" class="box-card">
-          <div class="row" style="justify-content:space-between;">
-            <strong id="queueText">Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.</strong>
+        <div class="goal-badge" id="goalBadge">⚽ GOL</div>
+        <div class="stats-row">
+          <span class="stat-badge">🧱 Direk: <strong id="statPost">0</strong></span>
+          <span class="stat-badge">🔥 Süper Şut: <strong id="statSuper">0</strong></span>
+        </div>
+      </div>
+      <div class="side right"><span id="p2Name">AI Rakip</span><span class="tag blue">P2</span></div>
+    </div>
+
+    <div class="glass skills">
+      <div class="skill">
+        <div class="skill-top"><span>🔥 Süper Şut (E)</span><span id="pctPower">0%</span></div>
+        <div class="meter"><div class="fill" id="barPower"></div></div>
+        <button id="btnPower" type="button">SÜPER ŞUT KUR</button>
+      </div>
+      <div class="skill">
+        <div class="skill-top"><span>❄️ Dondur (Q)</span><span id="pctFreeze">0%</span></div>
+        <div class="meter"><div class="fill" id="barFreeze"></div></div>
+        <button id="btnFreeze" type="button">RAKİBİ DONDUR</button>
+      </div>
+      <div class="skill">
+        <div class="skill-top"><span>📏 Uzayan Boy (R)</span><span id="pctGiant">0%</span></div>
+        <div class="meter"><div class="fill" id="barGiant"></div></div>
+        <button id="btnGiant" type="button">BOY UZAT</button>
+      </div>
+    </div>
+
+    <div class="stage">
+      <canvas id="c" width="960" height="520"></canvas>
+      <div class="toast" id="toast">GOL!</div>
+      <div class="overlay" id="overlay">
+        <div class="glass panel">
+          <h2>MAÇ LOBİSİ <span>V3</span></h2>
+          <div class="mode-grid">
+            <button type="button" id="modeMatchBtn">⚡ Rastgele Eşleşme</button>
+            <button type="button" class="ghost" id="modeAiBtn">🤖 AI Mod</button>
+            <button type="button" class="ghost" id="modeInfoBtn">⌨️ Kontroller</button>
+          </div>
+          <div id="matchPanel" class="box-card">
+            <div class="row" style="justify-content:space-between;">
+              <strong id="queueText">Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.</strong>
+              <div class="row">
+                <button type="button" id="queueJoinBtn">Rakip Bul</button>
+                <button type="button" class="ghost" id="queueLeaveBtn" disabled>İptal</button>
+              </div>
+            </div>
             <div class="row">
-              <button type="button" id="queueJoinBtn">Kayıt Ol / Giriş</button>
-              <button type="button" class="ghost" id="queueLeaveBtn" disabled>İptal</button>
+              <button type="button" class="ghost" id="readyBtn" disabled style="flex:1">Hazırım</button>
+              <button type="button" class="danger" id="leaveRoomBtn" disabled>Odadan Ayrıl</button>
             </div>
           </div>
-          <div class="row">
-            <button type="button" class="ghost" id="readyBtn" disabled style="flex:1">Hazırım</button>
-            <button type="button" class="danger" id="leaveRoomBtn" disabled>Odadan Ayrıl</button>
+          <div id="aiPanel" class="box-card hidden-panel">
+            <div class="row">
+              <select id="diff">
+                <option value="easy">AI: Kolay</option>
+                <option value="medium" selected>AI: Orta</option>
+                <option value="hard">AI: Zor</option>
+              </select>
+              <select id="duration">
+                <option value="45">45s</option>
+                <option value="60" selected>60s</option>
+                <option value="90">90s</option>
+              </select>
+              <button type="button" id="startAiBtn">AI Maçı Başlat</button>
+            </div>
           </div>
-        </div>
-        <div id="aiPanel" class="box-card hidden-panel">
-          <div class="row">
-            <select id="diff">
-              <option value="easy">AI: Kolay</option>
-              <option value="medium" selected>AI: Orta</option>
-              <option value="hard">AI: Zor</option>
-            </select>
-            <select id="duration">
-              <option value="45">45s</option>
-              <option value="60" selected>60s</option>
-              <option value="90">90s</option>
-            </select>
-            <button type="button" id="startAiBtn">AI Maçı Başlat</button>
+          <div id="infoPanel" class="box-card hidden-panel">
+            <div class="status">A/D veya ←/→: Hareket • W/↑: Zıpla • Space: Şut • E: Süper Şut • Q: Dondur • R: Dev Boy</div>
           </div>
-        </div>
-        <div id="infoPanel" class="box-card hidden-panel">
-          <div class="status">A/D veya ←/→: Hareket • W/↑: Zıpla • Space: Şut • E: Süper Şut • Q: Dondur • R: Dev Boy</div>
-        </div>
-        <div class="rematch-box hidden-panel" id="rematchBox">
-          <div class="row" style="justify-content:space-between;">
-            <span id="rematchText">Maç bitti! Rövanş ister misin?</span>
-            <button type="button" class="mini" id="rematchBtn">Rövanş İste</button>
+          <div class="rematch-box hidden-panel" id="rematchBox">
+            <div class="row" style="justify-content:space-between;">
+              <span id="rematchText">Maç bitti! Rövanş ister misin?</span>
+              <button type="button" class="mini" id="rematchBtn">Rövanş İste</button>
+            </div>
+            <div class="status" id="rematchSummary">Özet — 🧱 Direk: 0 • 🔥 Süper Şut: 0</div>
+            <div class="rematch-badges">
+              <span class="rematch-badge" id="rematchP1">P1: ⏳ Bekleniyor</span>
+              <span class="rematch-badge" id="rematchP2">P2: ⏳ Bekleniyor</span>
+            </div>
           </div>
-          <div class="status" id="rematchSummary">Özet — 🧱 Direk: 0 • 🔥 Süper Şut: 0</div>
-          <div class="rematch-badges">
-            <span class="rematch-badge" id="rematchP1">P1: ⏳ Bekleniyor</span>
-            <span class="rematch-badge" id="rematchP2">P2: ⏳ Bekleniyor</span>
-          </div>
+          <div class="status" id="statusText">Online eşleşme veya AI mod seçerek başla.</div>
         </div>
-        <div class="status" id="statusText">Ücretsiz kayıt ol, rakibinle eşleş ve hemen oyna.</div>
       </div>
     </div>
-  </div>
 
-  <div class="glass touch-pad" id="touchPad" aria-label="Oyun Kontrolleri">
-    <div class="touch-group">
-      <button type="button" class="touch-btn" id="btnLeft">← Sol</button>
-      <button type="button" class="touch-btn" id="btnRight">→ Sağ</button>
+    <div class="glass touch-pad" id="touchPad" aria-label="Oyun Kontrolleri">
+      <div class="touch-group">
+        <button type="button" class="touch-btn" id="btnLeft">← Sol</button>
+        <button type="button" class="touch-btn" id="btnRight">→ Sağ</button>
+      </div>
+      <div class="touch-group">
+        <button type="button" class="touch-btn action" id="btnJump">↑ Zıpla</button>
+        <button type="button" class="touch-btn action" id="btnKick">⚽ Vur</button>
+      </div>
     </div>
-    <div class="touch-group">
-      <button type="button" class="touch-btn action" id="btnJump">↑ Zıpla</button>
-      <button type="button" class="touch-btn action" id="btnKick">⚽ Vur</button>
-    </div>
-  </div>
 
-  <div class="glass chat-box">
-    <div class="chat-log" id="chatLog"><div class="chat-row">Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.</div></div>
-    <div class="chips" id="quickChips">
-      <button type="button" class="chip" data-msg="⚽ GOL!">⚽ GOL!</button>
-      <button type="button" class="chip" data-msg="🔥 Süper Şut!">🔥 Süper Şut!</button>
-      <button type="button" class="chip" data-msg="❄️ Buz!">❄️ Buz!</button>
-      <button type="button" class="chip" data-msg="🧱 Direk!">🧱 Direk!</button>
-      <button type="button" class="chip" data-msg="gg">gg</button>
+    <div class="glass chat-box">
+      <div class="chat-log" id="chatLog"><div class="chat-row">Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.</div></div>
+      <div class="chips" id="quickChips">
+        <button type="button" class="chip" data-msg="⚽ GOL!">⚽ GOL!</button>
+        <button type="button" class="chip" data-msg="🔥 Süper Şut!">🔥 Süper Şut!</button>
+        <button type="button" class="chip" data-msg="❄️ Buz!">❄️ Buz!</button>
+        <button type="button" class="chip" data-msg="🧱 Direk!">🧱 Direk!</button>
+        <button type="button" class="chip" data-msg="gg">gg</button>
+      </div>
+      <form class="row" id="chatForm">
+        <input id="chatInput" maxlength="140" placeholder="Oda sohbetine mesaj yaz..." autocomplete="off" />
+        <button type="submit" class="mini">Gönder</button>
+      </form>
     </div>
-    <form class="row" id="chatForm">
-      <input id="chatInput" maxlength="140" placeholder="Oda sohbetine mesaj yaz..." autocomplete="off" />
-      <button type="submit" class="mini">Gönder</button>
-    </form>
-  </div>
+  </main>
 
   <div class="modal-backdrop" id="profileModal" aria-hidden="true">
     <div class="glass modal-card">
