@@ -15,14 +15,14 @@
   const bubbles = { p1: null, p2: null };
   const matchStats = { post: 0, superShot: 0 };
 
-  let authMode = 'register'; // 'register' | 'login'
+  let authMode = 'register';
   let authBusy = false;
   let authTimer = null;
   let mode = 'match', onlineRoom = null, mySide = 'p1', isReady = false, rematchSent = false;
   let rematchState = { p1: false, p2: false }, running = false, goalPauseUntil = 0, goalBadgeTimer = null;
   let acc = 0, lastTs = performance.now(), trail = [], currentProfile = null;
   let lbData = { rows: [], allUsers: [], totalPlayers: 0 };
-  let adminSnapshot = { users: [], rooms: [], activeSessions: [], ipBans: [], auditLogs: [] }, editingUserKey = null;
+  let adminSnapshot = { users: [], rooms: [], activeSessions: [], ipBans: [], auditLogs: [] };
 
   function makePlayer(side) {
     const left = side === 'p1';
@@ -79,6 +79,21 @@
     if (pass) pass.autocomplete = isReg ? 'new-password' : 'current-password';
   }
 
+  function openGameAfterAuth(profile, options = { autoOpenLobby: true, scrollToStage: false }) {
+    if (!profile?.username) return;
+    currentProfile = profile;
+    setText('p1Name', profile.username);
+    setText('heroMemberName', `${profile.username} (${profile.role || 'user'})`);
+    setText('heroMemberSub', 'Kayıtlı kullanıcı • Oyuna giriş hazır');
+    document.getElementById('heroAuthCard')?.classList.add('hidden-panel');
+    document.getElementById('heroLoggedCard')?.classList.remove('hidden-panel');
+    document.getElementById('profileModal')?.classList.remove('show');
+    if (options.autoOpenLobby) overlay?.classList.remove('hidden');
+    if (options.scrollToStage) {
+      document.querySelector('.stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
   function promptAuthRequired(message) {
     clearTimeout(authTimer);
     setAuthBusy(false);
@@ -108,7 +123,14 @@
     if (res?.ok && res.token) localStorage.setItem(TOKEN_KEY, res.token);
     else if (!res?.ok && !res?.silent) localStorage.removeItem(TOKEN_KEY);
     if (res?.message) setAuthStatus(res.message);
-    renderProfile(res?.ok ? res.profile : null);
+
+    if (res?.ok && res.profile) {
+      renderProfile(res.profile);
+      openGameAfterAuth(res.profile, { autoOpenLobby: true, scrollToStage: false });
+      showToast('HOŞ GELDİN!');
+      return;
+    }
+    renderProfile(null);
   }
 
   function submitAuth(type, username, password) {
@@ -432,7 +454,6 @@
         }).join('')
         : '<tr><td colspan="3" class="status">Henüz maç yok.</td></tr>';
     }
-    overlay?.classList.remove('hidden');
     renderLeaderboard(lbData);
   }
 
@@ -464,20 +485,11 @@
 
   function renderAdminSnapshot(snap) {
     adminSnapshot = snap || { users: [], rooms: [], activeSessions: [], ipBans: [], auditLogs: [] };
-    setText('admLive', snap?.liveUsers ?? 0);
-    setText('admSessions', snap?.activeSessionsCount ?? 0);
-    setText('admRooms', snap?.roomCount ?? 0);
-    setText('admUsers', snap?.registeredCount ?? 0);
-    setText('admBanned', snap?.bannedUsersCount ?? 0);
-
-    const roomsBody = document.getElementById('admRoomsBody');
-    if (roomsBody) {
-      const rooms = snap?.rooms || [];
-      roomsBody.innerHTML = rooms.length ? rooms.map((r) => {
-        const pTxt = r.players.map((p) => `${p.side.toUpperCase()}: ${p.name} <button type="button" class="danger mini" data-kick-sid="${p.socketId}">At</button>`).join(' • ') || 'Boş';
-        return `<tr><td><strong>${r.code}</strong></td><td>${pTxt}</td><td><input type="number" min="0" max="99" value="${r.score[0]}" data-s1="${r.code}" style="width:50px;min-width:0;padding:4px" /> - <input type="number" min="0" max="99" value="${r.score[1]}" data-s2="${r.code}" style="width:50px;min-width:0;padding:4px" /> <button type="button" class="ghost mini" data-set-score="${r.code}">Skor</button></td><td>${r.timeLeft}s</td><td><button type="button" class="ghost mini" data-end-room="${r.code}">Bitir</button> <button type="button" class="danger mini" data-close-room="${r.code}">Kapat</button></td></tr>`;
-      }).join('') : '<tr><td colspan="5" class="status">Aktif oda yok.</td></tr>';
-    }
+    setText('admLive', adminSnapshot.liveUsers ?? 0);
+    setText('admSessions', adminSnapshot.activeSessionsCount ?? 0);
+    setText('admRooms', adminSnapshot.roomCount ?? 0);
+    setText('admUsers', adminSnapshot.registeredCount ?? 0);
+    setText('admBanned', adminSnapshot.bannedUsersCount ?? 0);
   }
 
   function appendChat(msg) {
@@ -496,8 +508,9 @@
     submitAuth(authMode, document.getElementById('heroUser')?.value, document.getElementById('heroPass')?.value);
   });
   document.getElementById('enterGameBtn')?.addEventListener('click', () => {
-    overlay?.classList.remove('hidden');
-    document.querySelector('.stage')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!currentProfile) return promptAuthRequired('Önce kayıt ol veya giriş yap.');
+    openGameAfterAuth(currentProfile, { autoOpenLobby: true, scrollToStage: true });
+    if (mode === 'ai' && !running) startAiMatch();
   });
   const doLogout = () => { localStorage.removeItem(TOKEN_KEY); socket?.emit('auth_logout'); renderProfile(null); };
   document.getElementById('heroLogoutBtn')?.addEventListener('click', doLogout);
@@ -582,14 +595,6 @@
     socket.on('profile_data', renderProfile);
     socket.on('leaderboard_data', renderLeaderboard);
     socket.on('admin_snapshot', renderAdminSnapshot);
-    socket.on('admin_error', (err) => setText('admStatus', err?.message || 'İşlem başarısız.'));
-    socket.on('admin_kicked', (err) => {
-      running = false; onlineRoom = null; isReady = false;
-      const rBtn = document.getElementById('readyBtn'), lBtn = document.getElementById('leaveRoomBtn');
-      if (rBtn) rBtn.disabled = true; if (lBtn) lBtn.disabled = true;
-      overlay?.classList.remove('hidden'); showToast('ATILDIN!');
-      setText('statusText', err?.message || 'Admin tarafından oyundan atıldın.');
-    });
     socket.on('queue_status', (st) => {
       const jBtn = document.getElementById('queueJoinBtn'), lBtn = document.getElementById('queueLeaveBtn');
       if (jBtn) jBtn.disabled = Boolean(st.queued);
