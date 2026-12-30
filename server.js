@@ -97,15 +97,9 @@
 
   function openGameScreen(options = { autoOpenLobby: true }) {
     const workspace = document.getElementById('gameWorkspace');
-    const heroSection = document.getElementById('homeSection');
-    const authBox = document.getElementById('authBox');
-
-    heroSection?.classList.add('hidden-panel');
-    authBox?.classList.add('hidden-panel');
     workspace?.classList.remove('hidden-panel');
     setText('p1Name', currentProfile.username);
     setText('queueJoinBtn', 'Rakip Bul');
-
     if (options.autoOpenLobby) overlay?.classList.remove('hidden');
   }
 
