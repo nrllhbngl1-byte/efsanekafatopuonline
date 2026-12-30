@@ -2,6 +2,7 @@
   const W = 960, H = 520, GROUND = 446, GOAL_W = 84, GOAL_H = 156, GOAL_TOP = GROUND - GOAL_H;
   const BALL_R = 17, PLAYER_R = 28, POST_R = 8, FIXED_DT = 1 / 60;
   const TOKEN_KEY = 'kt_v3_token';
+  const AUTH_SUPPRESS_MS = 4000;
 
   const canvas = document.getElementById('c');
   const ctx = canvas?.getContext('2d');
@@ -31,6 +32,8 @@
   let authBusy = false;
   let authTimer = null;
   let pendingAuth = null;
+  let authEpoch = 0;
+  let suppressResumeUntil = 0;
   let lastSyncSentAt = 0;
   let mode = 'match', onlineRoom = null, mySide = 'p1', isReady = false, rematchSent = false;
   let rematchState = { p1: false, p2: false }, running = false, goalPauseUntil = 0, goalBadgeTimer = null;
@@ -51,6 +54,7 @@
     console.log(`[KT_AUTH][${step}]`, {
       socketConnected: Boolean(socket?.connected),
       socketId: socket?.id || null,
+      authEpoch,
       currentProfile: currentProfile?.username || null,
       workspaceHidden: document.getElementById('gameWorkspace')?.classList.contains('hidden-panel'),
       homeHidden: document.getElementById('homeSection')?.classList.contains('hidden-panel'),
@@ -113,6 +117,15 @@
     if (pass) pass.autocomplete = isReg ? 'new-password' : 'current-password';
   }
 
+  function clearStoredAuthToken(reason = 'manual') {
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch (_) {
+      // Storage erişimi kısıtlıysa sessiz geç
+    }
+    logAuthDebug('token_cleared', { reason });
+  }
+
   function forceShowGameScreen(profile) {
     const workspace = document.getElementById('gameWorkspace');
     const heroSection = document.getElementById('homeSection');
@@ -138,6 +151,22 @@
     heroSection?.classList.remove('hidden-panel');
   }
 
+  function resetAuthFlow(options = { clearToken: true, showGate: true, reason: 'reset' }) {
+    authEpoch += 1;
+    clearTimeout(authTimer);
+    authTimer = null;
+    pendingAuth = null;
+    authBusy = false;
+    setAuthBusy(false);
+
+    if (options.clearToken) clearStoredAuthToken(options.reason);
+    if (options.showGate) {
+      currentProfile = null;
+      forceShowHomeGate();
+    }
+    return authEpoch;
+  }
+
   function openGameAfterAuth(profile, options = { autoOpenLobby: true, scrollToStage: true }) {
     if (!profile?.username) return;
     currentProfile = profile;
@@ -151,13 +180,32 @@
   }
 
   function promptAuthRequired(message) {
-    clearTimeout(authTimer);
-    pendingAuth = null;
-    setAuthBusy(false);
+    resetAuthFlow({ clearToken: false, showGate: true, reason: 'auth_required' });
     const msg = message || 'Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir. Önce giriş yap veya ücretsiz kayıt ol.';
     setAuthStatus(msg);
-    forceShowHomeGate();
     document.getElementById('heroAuthCard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function requestIsolatedAuthResume(source = 'connect') {
+    if (authBusy || pendingAuth) {
+      logAuthDebug('resume_skipped_busy', { source });
+      return;
+    }
+    if (Date.now() < suppressResumeUntil) {
+      logAuthDebug('resume_skipped_suppressed', { source, remainingMs: suppressResumeUntil - Date.now() });
+      return;
+    }
+    let savedAuth = '';
+    try {
+      savedAuth = localStorage.getItem(TOKEN_KEY) || '';
+    } catch (_) {
+      savedAuth = '';
+    }
+    if (!savedAuth) return;
+
+    const resumeEpoch = authEpoch;
+    logAuthDebug('resume_emitted', { source, resumeEpoch });
+    socket?.emit('auth_resume', { token: savedAuth, epoch: resumeEpoch });
   }
 
   async function tryRestAuth(type, username, password) {
@@ -174,14 +222,31 @@
     return data;
   }
 
-  function handleAuthResponse(res) {
+  function handleAuthResponse(res, meta = {}) {
+    const source = meta?.source || res?.source || 'auth';
+    const responseEpoch = Number(meta?.epoch ?? res?.epoch ?? authEpoch);
+
+    if (source === 'resume' && (authBusy || pendingAuth || responseEpoch !== authEpoch)) {
+      logAuthDebug('resume_stale_ignored', { responseEpoch, authEpoch, res });
+      return;
+    }
+
     clearTimeout(authTimer);
+    authTimer = null;
+    const activePending = pendingAuth;
     pendingAuth = null;
     setAuthBusy(false);
-    logAuthDebug('handle_auth_response', { res });
+    logAuthDebug('handle_auth_response', { source, responseEpoch, res });
 
-    if (res?.ok && res.token) localStorage.setItem(TOKEN_KEY, res.token);
-    else if (!res?.ok && !res?.silent) localStorage.removeItem(TOKEN_KEY);
+    if (res?.ok && res.token) {
+      try {
+        localStorage.setItem(TOKEN_KEY, res.token);
+      } catch (_) {
+        // Storage erişimi kısıtlıysa sessiz geç
+      }
+    } else if (!res?.ok && !res?.silent && source !== 'resume') {
+      clearStoredAuthToken('auth_failed');
+    }
 
     if (res?.message) setAuthStatus(res.message);
 
@@ -189,6 +254,7 @@
       const fallbackUser = (
         document.getElementById('heroUser')?.value ||
         document.getElementById('authUser')?.value ||
+        activePending?.username ||
         'Oyuncu'
       ).trim();
       const profile = res.profile || {
@@ -197,16 +263,28 @@
         stats: { played: 0, wins: 0, draws: 0, losses: 0, points: 0, goalsFor: 0, goalsAgainst: 0 },
         matches: []
       };
+
+      currentProfile = profile;
       renderProfile(profile);
       openGameAfterAuth(profile, { autoOpenLobby: true, scrollToStage: true });
-      socket?.emit('get_profile');
-      socket?.emit('get_leaderboard');
+
+      requestAnimationFrame(() => {
+        forceShowGameScreen(profile);
+        overlay?.classList.remove('hidden');
+      });
+
+      if (socket?.connected) {
+        socket.emit('get_profile');
+        socket.emit('get_leaderboard');
+      }
       logAuthDebug('after_open_game', { username: profile.username });
       showToast('HOŞ GELDİN!');
       return;
     }
 
-    renderProfile(null);
+    if (source !== 'resume' || !currentProfile) {
+      renderProfile(null);
+    }
   }
 
   function submitAuth(type, username, password) {
@@ -216,27 +294,34 @@
     if (cleanUser.length < 2) { setAuthStatus('Kullanıcı adı en az 2 karakter olmalı.'); return; }
     if (cleanPass.length < 4) { setAuthStatus('Şifre en az 4 karakter olmalı.'); return; }
 
-    logAuthDebug('submit_auth', { type, username: cleanUser });
+    const requestEpoch = resetAuthFlow({
+      clearToken: true,
+      showGate: false,
+      reason: type === 'register' ? 'before_register' : 'before_login'
+    });
+    suppressResumeUntil = Date.now() + AUTH_SUPPRESS_MS;
+
+    logAuthDebug('submit_auth', { type, username: cleanUser, requestEpoch });
     setAuthBusy(true);
-    pendingAuth = { type, username: cleanUser, password: cleanPass };
+    pendingAuth = { type, username: cleanUser, password: cleanPass, epoch: requestEpoch };
     setAuthStatus(type === 'login' ? 'Giriş yapılıyor...' : 'Kayıt oluşturuluyor...');
     const eventName = type === 'login' ? 'auth_login' : 'auth_register';
-    clearTimeout(authTimer);
 
     const runRest = () => tryRestAuth(type, cleanUser, cleanPass)
-      .then(handleAuthResponse)
+      .then((data) => handleAuthResponse(data, { source: 'rest', epoch: requestEpoch }))
       .catch((err) => {
-        logAuthDebug('rest_error', { error: err?.message || String(err) });
+        if (requestEpoch !== authEpoch) return;
+        logAuthDebug('rest_error', { error: err?.message || String(err), requestEpoch });
         pendingAuth = null;
         setAuthBusy(false);
         setAuthStatus('Sunucuya bağlanılamadı. server.js auth rotalarını kontrol edin.');
       });
 
     if (socket && socket.connected) {
-      socket.emit(eventName, { username: cleanUser, password: cleanPass });
+      socket.emit(eventName, { username: cleanUser, password: cleanPass, epoch: requestEpoch });
       authTimer = setTimeout(() => {
-        if (authBusy) {
-          logAuthDebug('socket_timeout_fallback', { eventName });
+        if (authBusy && pendingAuth?.epoch === requestEpoch) {
+          logAuthDebug('socket_timeout_fallback', { eventName, requestEpoch });
           runRest();
         }
       }, 4500);
@@ -287,7 +372,7 @@
 
   function startAiMatch() {
     if (!currentProfile) return promptAuthRequired();
-    if (onlineRoom && socket) socket.emit('leave_room');
+    if (onlineRoom && socket?.connected) socket.emit('leave_room');
     onlineRoom = null;
     mode = 'ai'; mySide = 'p1';
     state.diff = document.getElementById('diff')?.value || 'medium';
@@ -534,8 +619,8 @@
     document.getElementById('profilePanel')?.classList.toggle('hidden-panel', isLb || isAdmin);
     document.getElementById('lbPanel')?.classList.toggle('hidden-panel', !isLb);
     document.getElementById('adminPanel')?.classList.toggle('hidden-panel', !isAdmin);
-    if (isLb) socket?.emit('get_leaderboard');
-    if (isAdmin) socket?.emit('admin_get_snapshot');
+    if (isLb && socket?.connected) socket.emit('get_leaderboard');
+    if (isAdmin && socket?.connected) socket.emit('admin_get_snapshot');
   }
 
   function renderProfile(profile) {
@@ -634,7 +719,7 @@
     submitAuth(authMode, document.getElementById('heroUser')?.value, document.getElementById('heroPass')?.value);
   });
   const doLogout = () => {
-    localStorage.removeItem(TOKEN_KEY);
+    resetAuthFlow({ clearToken: true, showGate: true, reason: 'logout' });
     if (socket?.connected) socket.emit('auth_logout');
     renderProfile(null);
   };
@@ -724,16 +809,14 @@
 
   if (socket) {
     socket.on('connect', () => {
-      const savedAuth = localStorage.getItem(TOKEN_KEY);
-      logAuthDebug('socket_connect', { hasSavedToken: Boolean(savedAuth) });
-      if (savedAuth) socket.emit('auth_resume', { token: savedAuth });
+      logAuthDebug('socket_connect');
+      requestIsolatedAuthResume('connect');
       socket.emit('get_leaderboard');
       setText('statusText', 'Sunucuya bağlandı (Socket.IO aktif).');
     });
     socket.on('reconnect', (attempt) => {
       logAuthDebug('socket_reconnect', { attempt });
-      const savedAuth = localStorage.getItem(TOKEN_KEY);
-      if (savedAuth) socket.emit('auth_resume', { token: savedAuth });
+      requestIsolatedAuthResume('reconnect');
       setText('statusText', `Yeniden bağlandı (${attempt}).`);
     });
     socket.on('disconnect', (reason) => {
@@ -741,24 +824,30 @@
       setText('statusText', 'Bağlantı koptu, yeniden bağlanıyor...');
       if (authBusy && pendingAuth) {
         clearTimeout(authTimer);
-        const { type, username, password } = pendingAuth;
-        tryRestAuth(type, username, password).then(handleAuthResponse).catch(() => {
-          pendingAuth = null;
-          setAuthBusy(false);
-          setAuthStatus('Bağlantı koptu ve REST fallback başarısız oldu.');
-        });
+        const { type, username, password, epoch } = pendingAuth;
+        tryRestAuth(type, username, password)
+          .then((data) => handleAuthResponse(data, { source: 'rest', epoch }))
+          .catch(() => {
+            if (epoch !== authEpoch) return;
+            pendingAuth = null;
+            setAuthBusy(false);
+            setAuthStatus('Bağlantı koptu ve REST fallback başarısız oldu.');
+          });
       }
     });
     socket.on('connect_error', (err) => {
       clearTimeout(authTimer);
       logAuthDebug('socket_connect_error', { message: err?.message || 'connect_error' });
       if (authBusy && pendingAuth) {
-        const { type, username, password } = pendingAuth;
-        tryRestAuth(type, username, password).then(handleAuthResponse).catch(() => {
-          pendingAuth = null;
-          setAuthBusy(false);
-          setAuthStatus('Sunucuya bağlanılamıyor. Render servisi uyanıyor olabilir.');
-        });
+        const { type, username, password, epoch } = pendingAuth;
+        tryRestAuth(type, username, password)
+          .then((data) => handleAuthResponse(data, { source: 'rest', epoch }))
+          .catch(() => {
+            if (epoch !== authEpoch) return;
+            pendingAuth = null;
+            setAuthBusy(false);
+            setAuthStatus('Sunucuya bağlanılamıyor. Render servisi uyanıyor olabilir.');
+          });
         return;
       }
       setAuthStatus('Sunucuya bağlanılamıyor. Render servisi uyanıyor olabilir.');
@@ -767,7 +856,22 @@
       logAuthDebug('auth_required', { err });
       promptAuthRequired(err?.message);
     });
-    socket.on('auth_result', handleAuthResponse);
+    socket.on('auth_result', (res) => {
+      const source = res?.source === 'resume' ? 'resume' : 'auth';
+      const incomingEpoch = res?.epoch;
+      const matchedEpoch =
+        incomingEpoch === undefined ||
+        incomingEpoch === null ||
+        Number(incomingEpoch) === authEpoch ||
+        (pendingAuth && Number(incomingEpoch) === Number(pendingAuth.epoch));
+
+      if (source === 'resume' && (authBusy || pendingAuth || !matchedEpoch)) {
+        logAuthDebug('resume_stale_ignored', { incomingEpoch, res });
+        return;
+      }
+
+      handleAuthResponse(res, { source, epoch: authEpoch });
+    });
     socket.on('profile_data', renderProfile);
     socket.on('leaderboard_data', renderLeaderboard);
     socket.on('admin_snapshot', renderAdminSnapshot);
@@ -858,6 +962,13 @@
     logAuthDebug('socket_missing');
     setAuthStatus('Socket.IO istemcisi yüklenemedi (/socket.io/socket.io.js).');
   }
+
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get('reset_auth') === '1') {
+    resetAuthFlow({ clearToken: true, showGate: true, reason: 'query_reset' });
+    suppressResumeUntil = Date.now() + AUTH_SUPPRESS_MS;
+  }
+  window.resetAuthFlow = () => resetAuthFlow({ clearToken: true, showGate: true, reason: 'console_reset' });
 
   window.addEventListener('keydown', (e) => {
     const tag = document.activeElement?.tagName;
