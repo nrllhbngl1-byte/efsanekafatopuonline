@@ -9,13 +9,15 @@
   const toast = document.getElementById('toast');
   const homeGate = document.getElementById('homeGate');
   const gameWorkspace = document.getElementById('gameWorkspace');
-  const socket = typeof window.io === 'function' ? window.io() : null;
+  const socket = typeof window.io === 'function' ? window.io({ transports: ['websocket', 'polling'], timeout: 8000 }) : null;
 
   const keys = { left: false, right: false, jump: false, kick: false };
   const bubbles = { p1: null, p2: null };
   const matchStats = { post: 0, superShot: 0 };
 
   let authMode = 'register';
+  let authBusy = false;
+  let authTimer = null;
   let mode = 'match', onlineRoom = null, mySide = 'p1', isReady = false, rematchSent = false;
   let rematchState = { p1: false, p2: false }, running = false, goalPauseUntil = 0, goalBadgeTimer = null;
   let acc = 0, lastTs = performance.now(), trail = [], currentProfile = null;
@@ -28,57 +30,137 @@
   }
   const state = { timeLeft: 60, score: [0, 0], simTime: 0, diff: 'medium', ball: { x: W / 2, y: GROUND - 170, vx: 0, vy: 0, spin: 0, fire: false }, p1: makePlayer('p1'), p2: makePlayer('p2') };
 
+  function setAuthBusy(busy) {
+    authBusy = busy;
+    const submitBtn = document.getElementById('heroSubmitBtn');
+    const regBtn = document.getElementById('registerBtn');
+    const logBtn = document.getElementById('loginBtn');
+    if (submitBtn) submitBtn.disabled = busy;
+    if (regBtn) regBtn.disabled = busy;
+    if (logBtn) logBtn.disabled = busy;
+  }
+
+  function setAuthStatusText(msg) {
+    const heroEl = document.getElementById('heroAuthStatus');
+    const modalEl = document.getElementById('authStatus');
+    if (heroEl) heroEl.textContent = msg;
+    if (modalEl) modalEl.textContent = msg;
+  }
+
   function syncAccessGate() {
     const authed = Boolean(currentProfile);
-    homeGate.classList.toggle('hidden-panel', authed);
-    gameWorkspace.classList.toggle('hidden-panel', !authed);
+    homeGate?.classList.toggle('hidden-panel', authed);
+    gameWorkspace?.classList.toggle('hidden-panel', !authed);
     if (!authed) {
       running = false;
       keys.left = keys.right = keys.jump = keys.kick = false;
     }
   }
+
   function showToast(text) {
     toast.textContent = text; toast.classList.add('show');
     clearTimeout(showToast._t); showToast._t = setTimeout(() => toast.classList.remove('show'), 1200);
   }
+
   function setOverheadBubble(side, text) {
     const clean = String(text || '').trim().slice(0, 26);
     if (clean) bubbles[side === 'p2' ? 'p2' : 'p1'] = { text: clean, expiresAt: performance.now() + 2000 };
   }
+
   function setAuthMode(next) {
     authMode = next === 'login' ? 'login' : 'register';
     const isReg = authMode === 'register';
-    document.getElementById('heroTabRegister').classList.toggle('ghost', !isReg);
-    document.getElementById('heroTabLogin').classList.toggle('ghost', isReg);
-    document.getElementById('heroSubmitBtn').textContent = isReg ? 'Ücretsiz Kayıt Ol ve Oyna' : 'Giriş Yap ve Oyna';
-    document.getElementById('heroPass').autocomplete = isReg ? 'new-password' : 'current-password';
+    document.getElementById('heroTabRegister')?.classList.toggle('ghost', !isReg);
+    document.getElementById('heroTabLogin')?.classList.toggle('ghost', isReg);
+    const submitBtn = document.getElementById('heroSubmitBtn');
+    if (submitBtn) submitBtn.textContent = isReg ? 'Ücretsiz Kayıt Ol ve Oyna' : 'Giriş Yap ve Oyna';
+    const passInput = document.getElementById('heroPass');
+    if (passInput) passInput.autocomplete = isReg ? 'new-password' : 'current-password';
   }
+
   function promptAuthRequired(message) {
+    clearTimeout(authTimer);
+    setAuthBusy(false);
     const msg = message || 'Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.';
     currentProfile = null;
     syncAccessGate();
-    document.getElementById('heroAuthStatus').textContent = msg;
-    document.getElementById('authStatus').textContent = msg;
-    document.getElementById('queueText').textContent = msg;
-    homeGate.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setAuthStatusText(msg);
+    const qText = document.getElementById('queueText');
+    if (qText) qText.textContent = msg;
+    homeGate?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+
+  async function tryRestAuthFallback(type, username, password) {
+    const endpoint = type === 'login' ? '/api/auth/login' : '/api/auth/register';
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    if (!res.ok) {
+      let errMsg = `Sunucu hatası (${res.status})`;
+      try {
+        const data = await res.json();
+        if (data?.message) errMsg = data.message;
+      } catch (_) {}
+      return { ok: false, message: errMsg };
+    }
+    return res.json();
+  }
+
   function submitAuth(type, username, password) {
+    if (authBusy) return;
     const cleanUser = String(username || '').trim();
     const cleanPass = String(password || '');
+
     if (cleanUser.length < 2) {
-      const msg = 'Kullanıcı adı en az 2 karakter olmalı.';
-      document.getElementById('heroAuthStatus').textContent = msg;
-      document.getElementById('authStatus').textContent = msg;
+      setAuthStatusText('Kullanıcı adı en az 2 karakter olmalı.');
       return;
     }
     if (cleanPass.length < 4) {
-      const msg = 'Şifre en az 4 karakter olmalı.';
-      document.getElementById('heroAuthStatus').textContent = msg;
-      document.getElementById('authStatus').textContent = msg;
+      setAuthStatusText('Şifre en az 4 karakter olmalı.');
       return;
     }
-    socket?.emit(type === 'login' ? 'auth_login' : 'auth_register', { username: cleanUser, password: cleanPass });
+
+    setAuthBusy(true);
+    setAuthStatusText(type === 'login' ? 'Giriş yapılıyor...' : 'Kayıt oluşturuluyor...');
+
+    const eventName = type === 'login' ? 'auth_login' : 'auth_register';
+    clearTimeout(authTimer);
+
+    if (socket && socket.connected) {
+      socket.emit(eventName, { username: cleanUser, password: cleanPass });
+      authTimer = setTimeout(async () => {
+        if (!authBusy) return;
+        try {
+          const data = await tryRestAuthFallback(type, cleanUser, cleanPass);
+          clearTimeout(authTimer);
+          setAuthBusy(false);
+          if (data?.ok && data.token) localStorage.setItem(TOKEN_KEY, data.token);
+          setAuthStatusText(data?.message || 'Kayıt/giriş yanıtı alınamadı.');
+          if (data?.ok && data.profile) renderProfile(data.profile);
+        } catch (_) {
+          setAuthBusy(false);
+          setAuthStatusText('Sunucudan yanıt gelmedi. server.js içinde auth_register olayını kontrol edin.');
+        }
+      }, 6000);
+      return;
+    }
+
+    // Socket bağlı değilse doğrudan REST fallback dene
+    tryRestAuthFallback(type, cleanUser, cleanPass)
+      .then((data) => {
+        setAuthBusy(false);
+        if (data?.ok && data.token) localStorage.setItem(TOKEN_KEY, data.token);
+        setAuthStatusText(data?.message || 'Sunucuya bağlanılamadı.');
+        if (data?.ok && data.profile) renderProfile(data.profile);
+      })
+      .catch(() => {
+        setAuthBusy(false);
+        setAuthStatusText('Sunucuya bağlanılamadı (Socket.IO / API erişilemiyor).');
+      });
   }
+
   function updateRematchUI() {
     document.getElementById('rematchSummary').textContent = `Özet — 🧱 Direk: ${matchStats.post} • 🔥 Süper Şut: ${matchStats.superShot}`;
     const p1N = document.getElementById('p1Name').textContent || 'P1', p2N = document.getElementById('p2Name').textContent || 'P2';
@@ -296,10 +378,10 @@
     authBox.classList.add('hidden-panel'); userCard.classList.remove('hidden-panel');
     document.getElementById('p1Name').textContent = profile.username;
     document.getElementById('userTitle').textContent = `${profile.username} (${profile.role})`;
-    document.getElementById('kPlayed').textContent = String(profile.stats.played);
-    document.getElementById('kWins').textContent = String(profile.stats.wins);
-    document.getElementById('kPoints').textContent = String(profile.stats.points);
-    document.getElementById('kGoals').textContent = `${profile.stats.goalsFor}-${profile.stats.goalsAgainst}`;
+    document.getElementById('kPlayed').textContent = String(profile.stats?.played ?? 0);
+    document.getElementById('kWins').textContent = String(profile.stats?.wins ?? 0);
+    document.getElementById('kPoints').textContent = String(profile.stats?.points ?? 0);
+    document.getElementById('kGoals').textContent = `${profile.stats?.goalsFor ?? 0}-${profile.stats?.goalsAgainst ?? 0}`;
     const hb = document.getElementById('historyBody');
     hb.innerHTML = profile.matches?.length ? profile.matches.map((m) => {
       const cls = m.result === 'win' ? 'pill-win' : m.result === 'loss' ? 'pill-loss' : 'pill-draw';
@@ -338,61 +420,11 @@
     document.getElementById('admRooms').textContent = String(snap?.roomCount ?? 0);
     document.getElementById('admUsers').textContent = String(snap?.registeredCount ?? 0);
     document.getElementById('admBanned').textContent = String(snap?.bannedUsersCount ?? 0);
-
     const rooms = snap?.rooms || [];
     document.getElementById('admRoomsBody').innerHTML = rooms.length ? rooms.map((r) => {
       const pTxt = r.players.map((p) => `${p.side.toUpperCase()}: ${p.name} <button type="button" class="danger mini" data-kick-sid="${p.socketId}">At</button>`).join(' • ') || 'Boş';
-      return `<tr>
-        <td><strong>${r.code}</strong></td><td>${pTxt}</td>
-        <td><input type="number" min="0" max="99" value="${r.score[0]}" data-s1="${r.code}" style="width:50px;min-width:0;padding:4px" /> - <input type="number" min="0" max="99" value="${r.score[1]}" data-s2="${r.code}" style="width:50px;min-width:0;padding:4px" /> <button type="button" class="ghost mini" data-set-score="${r.code}">Skor</button></td>
-        <td>${r.timeLeft}s</td>
-        <td><button type="button" class="ghost mini" data-end-room="${r.code}">Bitir</button> <button type="button" class="danger mini" data-close-room="${r.code}">Kapat</button></td>
-      </tr>`;
+      return `<tr><td><strong>${r.code}</strong></td><td>${pTxt}</td><td><input type="number" min="0" max="99" value="${r.score[0]}" data-s1="${r.code}" style="width:50px;min-width:0;padding:4px" /> - <input type="number" min="0" max="99" value="${r.score[1]}" data-s2="${r.code}" style="width:50px;min-width:0;padding:4px" /> <button type="button" class="ghost mini" data-set-score="${r.code}">Skor</button></td><td>${r.timeLeft}s</td><td><button type="button" class="ghost mini" data-end-room="${r.code}">Bitir</button> <button type="button" class="danger mini" data-close-room="${r.code}">Kapat</button></td></tr>`;
     }).join('') : '<tr><td colspan="5" class="status">Aktif oda yok.</td></tr>';
-
-    const users = snap?.users || [];
-    const sel = document.getElementById('admBanTarget');
-    const prevVal = sel.value;
-    sel.innerHTML = '<option value="">Kullanıcı seç...</option>' + users
-      .filter((u) => u.key !== currentProfile?.key)
-      .map((u) => `<option value="${u.key}">${u.username} (${u.role})</option>`).join('');
-    if (prevVal) sel.value = prevVal;
-
-    document.getElementById('admUsersBody').innerHTML = users.length ? users.map((u) => {
-      const isSelf = u.key === currentProfile?.key;
-      const st = u.stats || {};
-      const banBadge = !u.ban ? '' : u.ban.permanent ? ' <span class="pill-loss">Kalıcı Ban</span>' : ` <span class="pill-draw">Ban (${Math.max(1, Math.ceil((u.ban.until - Date.now()) / 60000))}dk)</span>`;
-      const statusHtml = `${u.online ? '<span class="dot-on">● Canlı</span>' : '<span class="dot-off">○ Çevrimdışı</span>'}${banBadge}`;
-      const delBtn = isSelf ? '' : `<button type="button" class="danger mini" data-del-user="${u.key}">Sil</button>`;
-      return `<tr>
-        <td><strong>${u.username}</strong></td><td>${statusHtml}</td><td>${u.role}</td>
-        <td>${st.wins || 0}/${st.draws || 0}/${st.losses || 0} (${st.points || 0}p)</td>
-        <td><button type="button" class="ghost mini" data-edit-user="${u.key}">Düzenle</button> <button type="button" class="ghost mini" data-kick-key="${u.key}">At</button> ${delBtn}</td>
-      </tr>`;
-    }).join('') : '<tr><td colspan="5" class="status">Kayıtlı kullanıcı yok.</td></tr>';
-
-    const sessions = snap?.activeSessions || [];
-    document.getElementById('admSessionsBody').innerHTML = sessions.length ? sessions.map((s) => {
-      const isSelf = s.key === currentProfile?.key;
-      return `<tr><td>${s.username}</td><td>${s.ip}</td><td><code>${s.tokenPreview}</code></td><td>${isSelf ? '<span class="status">Sen</span>' : `<button type="button" class="danger mini" data-revoke="${s.token}">Kapat</button>`}</td></tr>`;
-    }).join('') : '<tr><td colspan="4" class="status">Oturum yok.</td></tr>';
-
-    const ipBans = snap?.ipBans || [];
-    document.getElementById('admIpBansBody').innerHTML = ipBans.length ? ipBans.map((b) =>
-      `<tr><td><code>${b.ip}</code></td><td>${b.permanent ? 'Kalıcı' : 'Süreli'}</td><td>${b.reason || ''}</td><td><button type="button" class="ghost mini" data-unban-ip="${b.ip}">Kaldır</button></td></tr>`
-    ).join('') : '<tr><td colspan="4" class="status">IP ban yok.</td></tr>';
-
-    const logs = snap?.auditLogs || [];
-    document.getElementById('admAuditBody').innerHTML = logs.length ? logs.slice(0, 25).map((l) => {
-      const t = new Date(l.timestamp).toLocaleTimeString('tr-TR');
-      const detail = l.action === 'set_score' ? `${l.details?.from?.join('-')} -> ${l.details?.to?.join('-')}`
-        : l.action === 'ban_user' ? `${l.details?.permanent ? 'Kalıcı' : 'Süreli'} (${l.details?.reason || ''})`
-          : l.action === 'end_match' || l.action === 'close_room' ? `Skor: ${(l.details?.score || []).join('-')} • ${(l.details?.players || []).join(' vs ')}`
-            : l.action === 'kick_player' ? `${l.details?.username || ''} ${l.details?.roomCode ? `(${l.details.roomCode})` : ''}`
-              : l.action === 'update_user' ? `${l.details?.username || ''} • ${l.details?.role || ''}`
-                : l.details?.username || '';
-      return `<tr><td>${t}</td><td>${l.actor}</td><td><strong>${l.action}</strong></td><td>${l.target || '-'}</td><td>${detail}</td></tr>`;
-    }).join('') : '<tr><td colspan="5" class="status">Kayıt yok.</td></tr>';
   }
 
   function appendChat(msg) {
@@ -406,7 +438,10 @@
   document.getElementById('heroTabRegister').onclick = () => setAuthMode('register');
   document.getElementById('heroTabLogin').onclick = () => setAuthMode('login');
   document.getElementById('heroSubmitBtn').onclick = () => submitAuth(authMode, document.getElementById('heroUser').value, document.getElementById('heroPass').value);
-  document.getElementById('heroLogoutBtn').onclick = () => { localStorage.removeItem(TOKEN_KEY); socket?.emit('auth_logout'); };
+  document.getElementById('heroPass').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') submitAuth(authMode, document.getElementById('heroUser').value, document.getElementById('heroPass').value);
+  });
+  document.getElementById('heroLogoutBtn').onclick = () => { localStorage.removeItem(TOKEN_KEY); socket?.emit('auth_logout'); promptAuthRequired('Çıkış yapıldı.'); };
 
   document.getElementById('modeMatchBtn').onclick = () => setModeTab('match');
   document.getElementById('modeAiBtn').onclick = () => setModeTab('ai');
@@ -425,7 +460,7 @@
 
   document.getElementById('registerBtn').onclick = () => submitAuth('register', document.getElementById('authUser').value, document.getElementById('authPass').value);
   document.getElementById('loginBtn').onclick = () => submitAuth('login', document.getElementById('authUser').value, document.getElementById('authPass').value);
-  document.getElementById('logoutBtn').onclick = () => { localStorage.removeItem(TOKEN_KEY); socket?.emit('auth_logout'); };
+  document.getElementById('logoutBtn').onclick = () => { localStorage.removeItem(TOKEN_KEY); socket?.emit('auth_logout'); promptAuthRequired('Çıkış yapıldı.'); };
 
   document.getElementById('queueJoinBtn').onclick = () => {
     if (!currentProfile) return promptAuthRequired();
@@ -436,49 +471,6 @@
   document.getElementById('readyBtn').onclick = () => { isReady = !isReady; document.getElementById('readyBtn').textContent = isReady ? 'Hazır (İptal)' : 'Hazırım'; socket?.emit('set_ready', isReady); };
   document.getElementById('leaveRoomBtn').onclick = () => socket?.emit('leave_room');
   document.getElementById('startAiBtn').onclick = startAiMatch;
-
-  document.getElementById('admRefreshBtn').onclick = () => socket?.emit('admin_get_snapshot');
-  document.getElementById('admClearAuditBtn').onclick = () => socket?.emit('admin_clear_audit');
-  document.getElementById('admBanBtn').onclick = () => {
-    const targetKey = document.getElementById('admBanTarget').value;
-    if (!targetKey) return;
-    socket?.emit('admin_ban_user', { targetKey, duration: document.getElementById('admBanDuration').value, reason: document.getElementById('admBanReason').value, banIp: document.getElementById('admBanIpChk').checked });
-  };
-  document.getElementById('admUnbanBtn').onclick = () => {
-    const targetKey = document.getElementById('admBanTarget').value;
-    if (!targetKey) return;
-    socket?.emit('admin_unban_user', { targetKey });
-  };
-  document.getElementById('admIpBansBody').addEventListener('click', (e) => { const btn = e.target.closest('[data-unban-ip]'); if (btn) socket?.emit('admin_unban_ip', { ip: btn.dataset.unbanIp }); });
-  document.getElementById('admSessionsBody').addEventListener('click', (e) => { const btn = e.target.closest('[data-revoke]'); if (btn) socket?.emit('admin_revoke_session', { token: btn.dataset.revoke }); });
-  document.getElementById('admRoomsBody').addEventListener('click', (e) => {
-    const sBtn = e.target.closest('[data-set-score]');
-    if (sBtn) { const code = sBtn.dataset.setScore; return socket?.emit('admin_set_score', { code, p1: document.querySelector(`[data-s1="${code}"]`)?.value ?? 0, p2: document.querySelector(`[data-s2="${code}"]`)?.value ?? 0 }); }
-    const eBtn = e.target.closest('[data-end-room]'); if (eBtn) return socket?.emit('admin_end_match', { code: eBtn.dataset.endRoom });
-    const cBtn = e.target.closest('[data-close-room]'); if (cBtn) return socket?.emit('admin_close_room', { code: cBtn.dataset.closeRoom });
-    const kBtn = e.target.closest('[data-kick-sid]'); if (kBtn) return socket?.emit('admin_kick_player', { socketId: kBtn.dataset.kickSid });
-  });
-  document.getElementById('admUsersBody').addEventListener('click', (e) => {
-    const editBtn = e.target.closest('[data-edit-user]');
-    if (editBtn) {
-      const u = (adminSnapshot.users || []).find((x) => x.key === editBtn.dataset.editUser); if (!u) return;
-      editingUserKey = u.key;
-      document.getElementById('admEditName').value = u.username; document.getElementById('admEditRole').value = u.role;
-      document.getElementById('admEditPlayed').value = u.stats?.played ?? 0; document.getElementById('admEditWins').value = u.stats?.wins ?? 0;
-      document.getElementById('admEditDraws').value = u.stats?.draws ?? 0; document.getElementById('admEditLosses').value = u.stats?.losses ?? 0;
-      document.getElementById('admEditCard').classList.remove('hidden-panel'); return;
-    }
-    const kickBtn = e.target.closest('[data-kick-key]'); if (kickBtn) return socket?.emit('admin_kick_player', { targetKey: kickBtn.dataset.kickKey });
-    const delBtn = e.target.closest('[data-del-user]'); if (delBtn) return socket?.emit('admin_delete_user', { targetKey: delBtn.dataset.delUser });
-  });
-  document.getElementById('admSaveUserBtn').onclick = () => {
-    if (!editingUserKey) return;
-    const wins = Number(document.getElementById('admEditWins').value || 0), draws = Number(document.getElementById('admEditDraws').value || 0), losses = Number(document.getElementById('admEditLosses').value || 0);
-    const played = Math.max(Number(document.getElementById('admEditPlayed').value || 0), wins + draws + losses);
-    socket?.emit('admin_update_user', { targetKey: editingUserKey, username: document.getElementById('admEditName').value, role: document.getElementById('admEditRole').value, stats: { played, wins, draws, losses, goalsFor: 0, goalsAgainst: 0 } });
-    editingUserKey = null; document.getElementById('admEditCard').classList.add('hidden-panel');
-  };
-  document.getElementById('admCancelEditBtn').onclick = () => { editingUserKey = null; document.getElementById('admEditCard').classList.add('hidden-panel'); };
 
   document.getElementById('rematchBtn').onclick = () => {
     if (!currentProfile) return promptAuthRequired();
@@ -517,26 +509,23 @@
       if (savedAuth) socket.emit('auth_resume', { token: savedAuth });
       document.getElementById('statusText').textContent = 'Sunucuya bağlandı.';
     });
+    socket.on('connect_error', () => {
+      clearTimeout(authTimer);
+      setAuthBusy(false);
+      setAuthStatusText('Sunucuya bağlanılamıyor. Render servisi uyanıyor olabilir veya Socket.IO aktif değil.');
+    });
     socket.on('auth_required', (err) => promptAuthRequired(err?.message));
     socket.on('auth_result', (res) => {
-      if (res.ok && res.token) localStorage.setItem(TOKEN_KEY, res.token);
-      else if (!res.ok && !res.silent) localStorage.removeItem(TOKEN_KEY);
-      if (res.message) {
-        document.getElementById('authStatus').textContent = res.message;
-        document.getElementById('heroAuthStatus').textContent = res.message;
-      }
-      renderProfile(res.ok ? res.profile : null);
+      clearTimeout(authTimer);
+      setAuthBusy(false);
+      if (res?.ok && res.token) localStorage.setItem(TOKEN_KEY, res.token);
+      else if (!res?.ok && !res?.silent) localStorage.removeItem(TOKEN_KEY);
+      if (res?.message) setAuthStatusText(res.message);
+      renderProfile(res?.ok ? res.profile : null);
     });
     socket.on('profile_data', renderProfile);
     socket.on('leaderboard_data', renderLeaderboard);
     socket.on('admin_snapshot', renderAdminSnapshot);
-    socket.on('admin_error', (err) => { document.getElementById('admStatus').textContent = err?.message || 'İşlem başarısız.'; });
-    socket.on('admin_kicked', (err) => {
-      running = false; onlineRoom = null; isReady = false;
-      document.getElementById('readyBtn').disabled = true; document.getElementById('leaveRoomBtn').disabled = true;
-      overlay.classList.remove('hidden'); showToast('ATILDIN!');
-      document.getElementById('statusText').textContent = err?.message || 'Admin tarafından oyundan atıldın.';
-    });
     socket.on('queue_status', (st) => {
       document.getElementById('queueJoinBtn').disabled = Boolean(st.queued);
       document.getElementById('queueLeaveBtn').disabled = !st.queued;
@@ -573,6 +562,8 @@
       document.getElementById('rematchText').textContent = `Maç bitti (${state.score[0]}-${state.score[1]})!`;
       updateRematchUI(); document.getElementById('rematchBox').classList.remove('hidden-panel'); overlay.classList.remove('hidden');
     });
+  } else {
+    setAuthStatusText('Socket.IO istemcisi yüklenemedi (/socket.io/socket.io.js).');
   }
 
   window.addEventListener('keydown', (e) => {
