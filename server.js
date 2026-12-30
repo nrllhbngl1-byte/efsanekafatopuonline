@@ -10,11 +10,11 @@
 
   function getOrCreateGuestName() {
     try {
-      const existing = localStorage.getItem(GUEST_NAME_KEY);
-      if (existing && existing.trim()) return existing.trim().slice(0, 16);
-      const created = `Oyuncu_${Math.floor(1000 + Math.random() * 9000)}`;
-      localStorage.setItem(GUEST_NAME_KEY, created);
-      return created;
+      const saved = localStorage.getItem(GUEST_NAME_KEY);
+      if (saved && saved.trim()) return saved.trim().slice(0, 16);
+      const name = `Oyuncu_${Math.floor(1000 + Math.random() * 9000)}`;
+      localStorage.setItem(GUEST_NAME_KEY, name);
+      return name;
     } catch (_) {
       return 'Oyuncu';
     }
@@ -196,7 +196,11 @@
     b.vx = nx * speed * mult + p.vx * 0.3;
     b.vy = Math.min(-210, ny * speed * mult * 0.92 + p.vy * 0.25);
     b.fire = isSuper;
-    if (isSuper) { p.armedPower = false; p.kickAnim = 1; matchStats.superShot += 1; setText('statSuper', matchStats.superShot); updateRematchUI(); showToast('🔥 SÜPER ŞUT!'); }
+    if (isSuper) {
+      p.armedPower = false; p.kickAnim = 1;
+      matchStats.superShot += 1; setText('statSuper', matchStats.superShot); updateRematchUI();
+      showToast('🔥 SÜPER ŞUT!');
+    }
   }
 
   function emitOnlineSync() {
@@ -251,7 +255,10 @@
       if (dist < minD && dist > 0.001) {
         const nx = dx / dist, ny = dy / dist; b.x = post.x + nx * (minD + 2); b.y = post.y + ny * (minD + 2);
         const dot = b.vx * nx + b.vy * ny;
-        if (dot < 0) { b.vx = (b.vx - 2 * dot * nx) * 0.86; b.vy = (b.vy - 2 * dot * ny) * 0.86; b.fire = false; postHit = true; matchStats.post += 1; setText('statPost', matchStats.post); updateRematchUI(); }
+        if (dot < 0) {
+          b.vx = (b.vx - 2 * dot * nx) * 0.86; b.vy = (b.vy - 2 * dot * ny) * 0.86;
+          b.fire = false; postHit = true; matchStats.post += 1; setText('statPost', matchStats.post); updateRematchUI();
+        }
       }
     }
     collideBallWithPlayer(state.p1, keys.kick || state.p1.kickAnim > 0.15);
@@ -340,7 +347,11 @@
 
   function renderLeaderboard(payload) {
     if (payload && typeof payload === 'object') {
-      lbData = { rows: Array.isArray(payload.rows) ? payload.rows : [], allUsers: Array.isArray(payload.allUsers) ? payload.allUsers : [], totalPlayers: Number(payload.totalPlayers || 0) };
+      lbData = {
+        rows: Array.isArray(payload.rows) ? payload.rows : [],
+        allUsers: Array.isArray(payload.allUsers) ? payload.allUsers : [],
+        totalPlayers: Number(payload.totalPlayers || 0)
+      };
     }
     const q = (document.getElementById('lbSearch')?.value || '').trim().toLowerCase();
     const list = q ? lbData.allUsers.filter((u) => u.username.toLowerCase().includes(q)) : lbData.rows;
@@ -350,51 +361,77 @@
     body.innerHTML = list.map((r) => `<tr><td>#${r.rank}</td><td>${escapeHtml(r.username)}</td><td><strong>${Number(r.points || 0)}</strong></td><td>${Number(r.wins || 0)}/${Number(r.draws || 0)}/${Number(r.losses || 0)}</td><td>${r.goalDiff > 0 ? `+${r.goalDiff}` : r.goalDiff}</td></tr>`).join('');
   }
 
-  document.getElementById('modeMatchBtn')?.addEventListener('click', () => {
-    mode = 'match';
-    document.getElementById('modeMatchBtn')?.classList.remove('ghost');
-    document.getElementById('modeAiBtn')?.classList.add('ghost');
-    document.getElementById('matchPanel')?.classList.remove('hidden-panel');
-    document.getElementById('aiPanel')?.classList.add('hidden-panel');
+  function setModeTab(next) {
+    mode = next === 'ai' ? 'ai' : 'match';
+    document.getElementById('modeMatchBtn')?.classList.toggle('ghost', mode !== 'match');
+    document.getElementById('modeAiBtn')?.classList.toggle('ghost', mode !== 'ai');
+    document.getElementById('matchPanel')?.classList.toggle('hidden-panel', mode !== 'match');
+    document.getElementById('aiPanel')?.classList.toggle('hidden-panel', mode !== 'ai');
     document.getElementById('infoPanel')?.classList.add('hidden-panel');
-  });
-  document.getElementById('modeAiBtn')?.addEventListener('click', () => {
-    mode = 'ai';
-    document.getElementById('modeAiBtn')?.classList.remove('ghost');
-    document.getElementById('modeMatchBtn')?.classList.add('ghost');
-    document.getElementById('aiPanel')?.classList.remove('hidden-panel');
-    document.getElementById('matchPanel')?.classList.add('hidden-panel');
-    document.getElementById('infoPanel')?.classList.add('hidden-panel');
-  });
+  }
+
+  document.getElementById('modeMatchBtn')?.addEventListener('click', () => setModeTab('match'));
+  document.getElementById('modeAiBtn')?.addEventListener('click', () => setModeTab('ai'));
   document.getElementById('modeInfoBtn')?.addEventListener('click', () => document.getElementById('infoPanel')?.classList.toggle('hidden-panel'));
   document.getElementById('openLobbyBtn')?.addEventListener('click', () => overlay?.classList.remove('hidden'));
   document.getElementById('startAiBtn')?.addEventListener('click', startAiMatch);
 
   document.getElementById('queueJoinBtn')?.addEventListener('click', () => {
-    mode = 'match';
-    if (socket?.connected) { socket.emit('guest_join', { username: guestName }); socket.emit('queue_join'); }
-    else setText('queueText', 'Sunucu kapalı; AI Rakip sekmesinden hemen oynayabilirsin.');
+    setModeTab('match');
+    if (socket?.connected) {
+      socket.emit('guest_join', { username: guestName });
+      socket.emit('queue_join');
+    } else setText('queueText', 'Sunucu kapalı; AI Rakip sekmesinden hemen oynayabilirsin.');
   });
   document.getElementById('queueLeaveBtn')?.addEventListener('click', () => socket?.connected && socket.emit('queue_leave'));
-  document.getElementById('readyBtn')?.addEventListener('click', () => { isReady = !isReady; setText('readyBtn', isReady ? 'Hazır (İptal)' : 'Hazırım'); socket?.connected && socket.emit('set_ready', isReady); });
+  document.getElementById('readyBtn')?.addEventListener('click', () => {
+    isReady = !isReady; setText('readyBtn', isReady ? 'Hazır (İptal)' : 'Hazırım');
+    socket?.connected && socket.emit('set_ready', isReady);
+  });
   document.getElementById('leaveRoomBtn')?.addEventListener('click', () => socket?.connected && socket.emit('leave_room'));
-  document.getElementById('rematchBtn')?.addEventListener('click', () => { if (mode === 'ai') return startAiMatch(); if (!rematchSent && socket?.connected) { rematchSent = true; socket.emit('request_rematch'); } });
+  document.getElementById('rematchBtn')?.addEventListener('click', () => {
+    if (mode === 'ai') return startAiMatch();
+    if (!rematchSent && socket?.connected) { rematchSent = true; socket.emit('request_rematch'); }
+  });
 
   document.getElementById('chatForm')?.addEventListener('submit', (e) => {
-    e.preventDefault(); const inp = document.getElementById('chatInput'); const txt = inp?.value.trim(); if (!txt) return; inp.value = '';
-    if (onlineRoom && socket?.connected) socket.emit('chat_message', txt); else appendChat({ side: mySide, name: guestName, text: txt });
+    e.preventDefault(); const inp = document.getElementById('chatInput'); const txt = inp?.value.trim();
+    if (!txt) return; inp.value = '';
+    if (onlineRoom && socket?.connected) socket.emit('chat_message', txt);
+    else appendChat({ side: mySide, name: guestName, text: txt });
   });
   document.getElementById('quickChips')?.addEventListener('click', (e) => {
     const btn = e.target.closest('.chip'); if (!btn) return; const txt = btn.dataset.msg;
-    if (onlineRoom && socket?.connected) socket.emit('chat_message', txt); else appendChat({ side: mySide, name: guestName, text: txt });
+    if (onlineRoom && socket?.connected) socket.emit('chat_message', txt);
+    else appendChat({ side: mySide, name: guestName, text: txt });
   });
   document.getElementById('btnPower')?.addEventListener('click', () => useSkill('power'));
   document.getElementById('btnFreeze')?.addEventListener('click', () => useSkill('freeze'));
   document.getElementById('btnGiant')?.addEventListener('click', () => useSkill('giant'));
 
   const profileModal = document.getElementById('profileModal');
-  document.getElementById('openProfileBtn')?.addEventListener('click', () => { setText('userTitle', guestName); profileModal?.classList.add('show'); profileModal?.setAttribute('aria-hidden', 'false'); });
-  document.getElementById('closeModalBtn')?.addEventListener('click', () => { profileModal?.classList.remove('show'); profileModal?.setAttribute('aria-hidden', 'true'); });
+  document.getElementById('openProfileBtn')?.addEventListener('click', () => {
+    setText('userTitle', guestName);
+    const inp = document.getElementById('nickInput'); if (inp) inp.value = guestName;
+    profileModal?.classList.add('show'); profileModal?.setAttribute('aria-hidden', 'false');
+  });
+  document.getElementById('closeModalBtn')?.addEventListener('click', () => {
+    profileModal?.classList.remove('show'); profileModal?.setAttribute('aria-hidden', 'true');
+  });
+  document.getElementById('nickForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inp = document.getElementById('nickInput');
+    const clean = String(inp?.value || '').trim().slice(0, 16);
+    if (!clean) return;
+    guestName = clean;
+    try { localStorage.setItem(GUEST_NAME_KEY, clean); } catch (_) {}
+    setText('p1Name', guestName); setText('userTitle', guestName);
+    document.getElementById('openProfileBtn').textContent = `👤 ${guestName}`;
+    if (socket?.connected) socket.emit('guest_join', { username: guestName });
+    profileModal?.classList.remove('show'); profileModal?.setAttribute('aria-hidden', 'true');
+    showToast('Takma ad güncellendi');
+  });
+
   document.getElementById('lbRefreshBtn')?.addEventListener('click', () => socket?.connected && socket.emit('get_leaderboard'));
   document.getElementById('lbSearch')?.addEventListener('input', () => renderLeaderboard(lbData));
   document.getElementById('lbClearBtn')?.addEventListener('click', () => { const i = document.getElementById('lbSearch'); if (i) i.value = ''; renderLeaderboard(lbData); });
@@ -403,7 +440,8 @@
     const btn = document.getElementById(id); if (!btn) return;
     const press = (e) => { e.preventDefault(); btn.setPointerCapture?.(e.pointerId); keys[keyName] = true; btn.classList.add('pressed'); };
     const release = (e) => { e.preventDefault(); keys[keyName] = false; btn.classList.remove('pressed'); };
-    btn.addEventListener('pointerdown', press); btn.addEventListener('pointerup', release); btn.addEventListener('pointercancel', release); btn.addEventListener('lostpointercapture', release);
+    btn.addEventListener('pointerdown', press); btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release); btn.addEventListener('lostpointercapture', release);
   }
   bindHoldButton('btnLeft', 'left'); bindHoldButton('btnRight', 'right'); bindHoldButton('btnJump', 'jump'); bindHoldButton('btnKick', 'kick');
 
@@ -419,7 +457,7 @@
       setText('queueText', st.matched ? `Eşleşildi! Rakip: ${st.opponent} (${st.code})` : st.queued ? `Rakip aranıyor... (${st.position || 1}/${st.queueSize || 1})` : (st.message || 'Rakip Bul butonuna bas.'));
     });
     socket.on('room_joined', ({ code, side, opponent, chatHistory } = {}) => {
-      onlineRoom = code; mySide = side === 'p2' ? 'p2' : 'p1'; isReady = false; rematchSent = false; mode = 'match';
+      onlineRoom = code; mySide = side === 'p2' ? 'p2' : 'p1'; isReady = false; rematchSent = false; setModeTab('match');
       document.getElementById('readyBtn')?.removeAttribute('disabled'); document.getElementById('leaveRoomBtn')?.removeAttribute('disabled');
       setText('p1Name', mySide === 'p1' ? guestName : (opponent || 'Rakip')); setText('p2Name', mySide === 'p2' ? guestName : (opponent || 'Rakip'));
       const log = document.getElementById('chatLog'); if (log) log.innerHTML = '';
@@ -460,7 +498,7 @@
   window.addEventListener('blur', () => { keys.left = keys.right = keys.jump = keys.kick = false; document.querySelectorAll('.touch-btn.pressed').forEach((b) => b.classList.remove('pressed')); });
 
   setText('p1Name', guestName);
-  document.getElementById('gameWorkspace')?.classList.remove('hidden-panel');
+  document.getElementById('openProfileBtn').textContent = `👤 ${guestName}`;
   overlay?.classList.remove('hidden');
   requestAnimationFrame(loop);
 })();
