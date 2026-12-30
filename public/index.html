@@ -1,386 +1,511 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="tr">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Efsane Kafa Topu V3 — Ücretsiz Üyelik & Online 1v1 Arena</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Efsane Kafa Topu Online V3</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --red: #dc2626;
-      --red-bright: #ff3b5c;
-      --white: #f8fafc;
-      --glass: rgba(15, 23, 42, 0.8);
-      --glass-strong: rgba(9, 14, 28, 0.97);
-      --border: rgba(255, 255, 255, 0.18);
-      --muted: #cbd5e1;
-      --ok: #86efac;
+      --bg-dark: #090d16;
+      --panel: rgba(15, 23, 42, 0.84);
+      --border: rgba(255, 255, 255, 0.14);
+      --accent: #dc2626;
+      --accent-glow: rgba(220, 38, 38, 0.45);
+      --sky: #0284c7;
+      --text: #f8fafc;
+      --muted: #94a3b8;
     }
-    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
-    body {
-      margin: 0; min-height: 100vh; padding: 18px 14px 36px;
-      display: flex; flex-direction: column; align-items: center; gap: 14px;
-      color: var(--white); font-family: 'Poppins', system-ui, -apple-system, sans-serif;
-      background:
-        radial-gradient(circle at 12% 6%, rgba(220, 38, 38, 0.4), transparent 44%),
-        radial-gradient(circle at 88% 10%, rgba(248, 250, 252, 0.14), transparent 42%),
-        #070b14;
-    }
-    .glass {
-      width: min(980px, 100%); background: var(--glass);
-      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-      border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 20px 48px rgba(0, 0, 0, 0.46);
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: radial-gradient(circle at top, #1e1b4b 0%, var(--bg-dark) 58%, #04070e 100%);
+      color: var(--text);
+      font-family: 'Poppins', sans-serif;
     }
     .hidden-panel { display: none !important; }
-
-    .home-hero {
-      padding: 24px; display: flex; flex-direction: column; gap: 16px;
-      background: linear-gradient(155deg, rgba(220, 38, 38, 0.18), rgba(15, 23, 42, 0.9));
-      border-color: rgba(255, 59, 92, 0.42);
+    .app-shell {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
-    .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-    .hero-title { margin: 0; font-size: clamp(24px, 3.6vw, 36px); font-weight: 900; letter-spacing: -0.02em; }
-    .hero-title span { color: var(--red-bright); }
-    .hero-sub { margin: 6px 0 0; font-size: 13.5px; color: #e2e8f0; max-width: 680px; line-height: 1.55; }
-    .free-badge {
-      padding: 6px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 800;
-      color: #052e16; background: var(--ok); white-space: nowrap;
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      border-radius: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
     }
-    .hero-auth {
-      border: 1px solid rgba(255, 59, 92, 0.58);
-      background: rgba(9, 14, 28, 0.88);
-      border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 900;
+      letter-spacing: 0.4px;
+      font-size: 1.05rem;
     }
-    .hero-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .auth-desc { margin: 0; font-size: 12.5px; line-height: 1.55; color: #e2e8f0; }
-    .seg-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .seg-btn { padding: 9px 12px; border-radius: 11px; font-size: 12.5px; font-weight: 800; }
-
-    .game-workspace {
-      width: min(980px, 100%);
-      display: flex; flex-direction: column; gap: 14px;
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 14px var(--accent-glow);
     }
-
-    .hud { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 11px 18px; }
-    .side { display: flex; align-items: center; gap: 8px; font-weight: 800; }
-    .side.right { justify-content: flex-end; }
-    .tag { padding: 3px 9px; border-radius: 999px; font-size: 11px; background: var(--red); color: #fff; }
-    .tag.blue { background: #0284c7; }
-    .hud-center { display: flex; flex-direction: column; align-items: center; gap: 5px; }
-    .hud-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
-    .scoreboard {
-      display: flex; align-items: center; gap: 14px; padding: 6px 18px; border-radius: 999px;
-      background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.35); font-size: 22px; font-weight: 900;
+    .top-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, select, input {
+      font-family: 'Poppins', sans-serif;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: rgba(30, 41, 59, 0.85);
+      padding: 9px 13px;
+      font-size: 0.86rem;
+      font-weight: 600;
     }
-    .scoreboard.goal-flash { animation: goalPulse 1.1s ease-out; }
-    @keyframes goalPulse {
-      0% { transform: scale(1); background: rgba(255, 255, 255, 0.95); color: #0f172a; }
-      40% { transform: scale(1.08); background: linear-gradient(135deg, #dc2626, #ff3b5c); color: #fff; }
-      100% { transform: scale(1); background: rgba(255, 255, 255, 0.1); color: var(--white); }
+    button {
+      cursor: pointer;
+      background: linear-gradient(135deg, #ef4444, #b91c1c);
+      border-color: rgba(255, 255, 255, 0.22);
+      box-shadow: 0 6px 18px rgba(185, 28, 28, 0.28);
+      transition: transform 0.12s ease, opacity 0.15s ease;
     }
-    .clock { font-size: 14px; color: #fde047; min-width: 38px; text-align: center; }
-    .goal-badge { padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 900; color: #fff; background: linear-gradient(90deg, #dc2626, #991b1b); border: 1px solid #fff; opacity: 0; transition: opacity 0.2s ease; }
-    .goal-badge.show { opacity: 1; }
-    .stats-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
-    .stat-badge { padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.24); }
-    .pill { padding: 7px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; background: rgba(255, 255, 255, 0.12); border: 1px solid var(--border); color: #fff; cursor: pointer; }
-    .pill.active { background: linear-gradient(135deg, #dc2626, #ff3b5c); border-color: #fff; }
-
-    .skills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 10px 14px; }
-    .skill { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px; padding: 8px 10px; }
-    .skill-top { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
-    .meter { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
-    .fill { height: 100%; width: 0%; background: linear-gradient(90deg, #dc2626, #fff); }
-    .skill button { margin-top: 6px; width: 100%; padding: 6px; border: 0; border-radius: 8px; font-size: 11px; font-weight: 800; color: #fff; background: rgba(255, 255, 255, 0.15); cursor: pointer; }
-    .skill button.ready { background: var(--red-bright); box-shadow: 0 0 16px rgba(255, 59, 92, 0.7); }
-
-    .stage { position: relative; width: 100%; aspect-ratio: 960 / 520; z-index: 2; }
-    canvas { width: 100%; height: 100%; display: block; border-radius: 20px; border: 1px solid var(--border); }
-    .toast { position: absolute; top: 16%; left: 50%; transform: translate(-50%, -50%) scale(0.92); padding: 10px 24px; border-radius: 999px; background: linear-gradient(135deg, #dc2626, #991b1b); border: 2px solid #fff; font-weight: 900; font-size: 24px; opacity: 0; pointer-events: none; transition: 0.18s ease; }
-    .toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-    .overlay { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(2, 6, 23, 0.82); border-radius: 20px; padding: 14px; }
-    .overlay.hidden { display: none !important; }
-    .panel { width: min(560px, 100%); max-height: 100%; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
-    .panel h2 { margin: 0; font-size: 21px; text-align: center; }
-    .panel h2 span { color: var(--red-bright); }
-
-    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    input, select, button { padding: 9px 12px; border-radius: 11px; border: 1px solid var(--border); font-weight: 700; font-size: 13px; font-family: inherit; }
-    input, select { flex: 1; min-width: 120px; background: rgba(15, 23, 42, 0.92); color: #fff; }
-    input:focus, select:focus { outline: none; border-color: var(--red-bright); box-shadow: 0 0 0 3px rgba(255, 59, 92, 0.22); }
-    button { background: linear-gradient(135deg, #dc2626, #ff3b5c); color: #fff; border-color: rgba(255, 255, 255, 0.45); cursor: pointer; transition: transform 0.14s ease; }
     button:hover:not(:disabled) { transform: translateY(-1px); }
-    button.ghost { background: rgba(255, 255, 255, 0.1); border-color: var(--border); }
-    button.danger { background: rgba(239, 68, 68, 0.25); border-color: rgba(248, 113, 113, 0.65); color: #fecaca; }
-    button:disabled { opacity: 0.45; cursor: not-allowed; }
-    .box-card { border: 1px solid var(--border); border-radius: 12px; padding: 11px 13px; background: rgba(2, 6, 23, 0.58); display: flex; flex-direction: column; gap: 8px; }
-    .rematch-box { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(220, 38, 38, 0.16); border: 1px solid rgba(255, 59, 92, 0.6); font-size: 12px; }
-    .rematch-badges { display: flex; flex-wrap: wrap; gap: 8px; }
-    .rematch-badge { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.55); }
-    .rematch-badge.accepted { background: linear-gradient(135deg, #dc2626, #ff3b5c); border-color: #fff; }
-    .status { font-size: 12px; color: var(--muted); min-height: 16px; }
-
-    .touch-pad { width: 100%; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; touch-action: none; }
-    .touch-group { display: flex; gap: 10px; }
-    .touch-btn { min-width: 82px; padding: 13px 16px; border-radius: 14px; font-size: 14px; font-weight: 900; color: #fff; background: rgba(255, 255, 255, 0.12); border: 1px solid var(--border); touch-action: none; }
-    .touch-btn.action { background: linear-gradient(135deg, #dc2626, #ff3b5c); border-color: rgba(255, 255, 255, 0.55); }
-    .touch-btn.pressed { transform: scale(0.95); box-shadow: 0 0 18px rgba(255, 59, 92, 0.65); }
-    .chat-box { padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
-    .chat-log { max-height: 92px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-    .chat-row { color: var(--muted); word-break: break-word; }
-    .chat-row strong.p1 { color: #fb7185; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+    button.ghost {
+      background: rgba(30, 41, 59, 0.78);
+      box-shadow: none;
+    }
+    button.ready {
+      background: linear-gradient(135deg, #16a34a, #15803d);
+    }
+    .game-workspace {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .hud-bar {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      border-radius: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+    }
+    .player-tag { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+    .player-tag.right { justify-content: flex-end; text-align: right; }
+    .score-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 16px;
+      border-radius: 12px;
+      background: rgba(2, 6, 23, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      font-size: 1.35rem;
+      font-weight: 900;
+    }
+    .score-box.goal-flash {
+      animation: goalPulse 0.6s ease 3;
+      border-color: #fb923c;
+    }
+    @keyframes goalPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.1); box-shadow: 0 0 24px rgba(251, 146, 60, 0.75); }
+    }
+    .clock-pill {
+      font-size: 0.9rem;
+      color: #fde047;
+      padding: 2px 8px;
+      border-radius: 8px;
+      background: rgba(250, 204, 21, 0.14);
+    }
+    .stage {
+      position: relative;
+      width: 100%;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
+    }
+    canvas#c {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 960 / 520;
+    }
+    .goal-badge {
+      position: absolute;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      opacity: 0;
+      pointer-events: none;
+      padding: 8px 20px;
+      border-radius: 999px;
+      font-weight: 900;
+      background: linear-gradient(135deg, #dc2626, #f97316);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      transition: all 0.25s ease;
+    }
+    .goal-badge.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .toast {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(12px);
+      opacity: 0;
+      pointer-events: none;
+      padding: 7px 18px;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 0.88rem;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      transition: all 0.2s ease;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(8px);
+    }
+    .overlay.hidden { display: none; }
+    .lobby-card {
+      width: min(560px, 100%);
+      padding: 20px;
+      border-radius: 18px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .panel-box {
+      padding: 14px;
+      border-radius: 14px;
+      background: rgba(30, 41, 59, 0.55);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .status { font-size: 0.85rem; color: var(--muted); }
+    .skills-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .skill-btn {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      text-align: left;
+      padding: 10px 12px;
+    }
+    .skill-top { display: flex; justify-content: space-between; font-size: 0.84rem; font-weight: 700; }
+    .bar-track { height: 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.85); overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #f97316, #fde047); transition: width 0.15s linear; }
+    .skill-btn.ready { outline: 2px solid #4ade80; }
+    .controls-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 12px;
+      align-items: center;
+    }
+    .touch-group { display: flex; gap: 8px; }
+    .touch-group.right { justify-content: flex-end; }
+    .touch-btn { min-width: 68px; padding: 14px 12px; font-size: 1rem; user-select: none; }
+    .touch-btn.pressed { transform: scale(0.95); filter: brightness(1.2); }
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 12px;
+    }
+    .chat-log {
+      height: 140px;
+      overflow-y: auto;
+      padding: 10px;
+      border-radius: 12px;
+      background: rgba(2, 6, 23, 0.65);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.84rem;
+    }
+    .chat-row strong.p1 { color: #f87171; }
     .chat-row strong.p2 { color: #38bdf8; }
-    .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-    .chip { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.08); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
-
-    .modal-backdrop { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(2, 6, 23, 0.8); backdrop-filter: blur(8px); }
-    .modal-backdrop.show { display: flex; }
-    .modal-card { width: min(920px, 100%); max-height: 90vh; overflow-y: auto; padding: 20px; background: var(--glass-strong); display: flex; flex-direction: column; gap: 12px; }
+    .chat-form { display: flex; gap: 8px; }
+    .chat-form input { flex: 1; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { padding: 5px 10px; font-size: 0.78rem; }
+    .rematch-badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge { padding: 6px 10px; border-radius: 10px; background: rgba(15, 23, 42, 0.8); font-size: 0.82rem; }
+    .badge.accepted { border: 1px solid #4ade80; color: #86efac; }
+    .modal {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(2, 6, 23, 0.78);
+      z-index: 50;
+    }
+    .modal.show { display: flex; }
+    .modal-card {
+      width: min(640px, 100%);
+      max-height: 86vh;
+      overflow-y: auto;
+      padding: 18px;
+      border-radius: 18px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
     .modal-head { display: flex; justify-content: space-between; align-items: center; }
     .modal-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
-    .kpi { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border); border-radius: 12px; padding: 10px; text-align: center; }
-    .kpi strong { display: block; font-size: 18px; }
-    .kpi span { font-size: 11px; color: var(--muted); }
-    .table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    .table th, .table td { padding: 7px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); text-align: left; vertical-align: middle; }
-    .me-row { background: rgba(220, 38, 38, 0.18); outline: 1px solid rgba(255, 59, 92, 0.55); }
-    .pill-win { color: #86efac; font-weight: 800; }
-    .pill-loss { color: #fca5a5; font-weight: 800; }
-    .pill-draw { color: #fde047; font-weight: 800; }
-    .mini { padding: 5px 9px; font-size: 11px; border-radius: 8px; }
-
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .kpi { padding: 10px; border-radius: 12px; background: rgba(30, 41, 59, 0.7); text-align: center; }
+    .kpi strong { display: block; font-size: 1.15rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    .pill-win { color: #4ade80; font-weight: 700; }
+    .pill-loss { color: #f87171; font-weight: 700; }
+    .pill-draw { color: #facc15; font-weight: 700; }
+    .me-row { background: rgba(220, 38, 38, 0.16); }
     @media (max-width: 780px) {
-      .hud { grid-template-columns: 1fr; text-align: center; }
-      .side, .side.right { justify-content: center; }
-      .skills { grid-template-columns: 1fr; }
+      .bottom-grid, .skills-row, .kpi-grid { grid-template-columns: 1fr; }
+      .controls-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
 <body>
-  <section class="glass home-hero" id="homeSection" aria-label="Efsane Kafa Topu V3 Anasayfa">
-    <div class="hero-top">
-      <div>
-        <h1 class="hero-title">EFSANE KAFA TOPU <span>V3</span></h1>
-        <p class="hero-sub">
-          Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir. Üye ol, profilini ve liderlik sıranı koru, 60 saniyelik maçlarda yeteneklerini konuştur.
-        </p>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>EFSANE KAFA TOPU V3</span>
       </div>
-      <span class="free-badge">100% ÜCRETSİZ ÜYELİK</span>
-    </div>
+      <div class="top-actions">
+        <button id="openLobbyBtn" type="button" class="ghost">Lobi / Modlar</button>
+        <button id="openProfileBtn" type="button" class="ghost">👤 Oyuncu</button>
+      </div>
+    </header>
 
-    <div class="hero-auth" id="heroAuthCard">
-      <div class="hero-head">
-        <strong>Anasayfa Kayıt & Giriş Ekranı</strong>
-        <span class="stat-badge">Kayıt Sonrası Oyun Ekranı Açılır</span>
-      </div>
-      <p class="auth-desc">
-        Hemen ücretsiz hesap oluştur veya mevcut hesabınla giriş yap. İlk kayıt olan kullanıcı otomatik admin yetkisi alır.
-      </p>
-      <div class="seg-tabs">
-        <button type="button" class="seg-btn" id="heroTabRegister">✨ Ücretsiz Kayıt Ol</button>
-        <button type="button" class="seg-btn ghost" id="heroTabLogin">🔑 Giriş Yap</button>
-      </div>
-      <form class="row" id="heroAuthForm" novalidate>
-        <input id="heroUser" maxlength="16" placeholder="Kullanıcı adı (en az 2 karakter)" autocomplete="username" />
-        <input id="heroPass" type="password" maxlength="40" placeholder="Şifre (en az 4 karakter)" autocomplete="new-password" />
-        <button type="submit" id="heroSubmitBtn">Ücretsiz Kayıt Ol ve Oyna</button>
-      </form>
-      <div class="status" id="heroAuthStatus">Üye olduğunda oyun ekranı ve maç lobisi otomatik açılır.</div>
-    </div>
-  </section>
-
-  <main class="game-workspace hidden-panel" id="gameWorkspace" aria-label="Oyun Ekranı">
-    <div class="glass hud">
-      <div class="side"><span class="tag">P1</span><span id="p1Name">Kırmızı</span></div>
-      <div class="hud-center">
-        <div class="hud-row">
-          <div class="scoreboard" id="scoreBox"><span id="s1">0</span><span class="clock" id="clock">60s</span><span id="s2">0</span></div>
-          <button type="button" class="pill" id="openProfileBtn">👤 Profil</button>
-          <button type="button" class="pill" id="openLobbyBtn">🎮 Lobi</button>
-          <button type="button" class="pill" id="heroLogoutBtn">Çıkış</button>
+    <main id="gameWorkspace" class="game-workspace">
+      <section class="hud-bar">
+        <div class="player-tag">
+          <span>🔴</span>
+          <span id="p1Name">Oyuncu</span>
         </div>
-        <div class="goal-badge" id="goalBadge">⚽ GOL</div>
-        <div class="stats-row">
-          <span class="stat-badge">🧱 Direk: <strong id="statPost">0</strong></span>
-          <span class="stat-badge">🔥 Süper Şut: <strong id="statSuper">0</strong></span>
+        <div id="scoreBox" class="score-box">
+          <span id="s1">0</span>
+          <span id="clock" class="clock-pill">60s</span>
+          <span id="s2">0</span>
         </div>
-      </div>
-      <div class="side right"><span id="p2Name">AI Rakip</span><span class="tag blue">P2</span></div>
-    </div>
+        <div class="player-tag right">
+          <span id="p2Name">Rakip</span>
+          <span>🔵</span>
+        </div>
+      </section>
 
-    <div class="glass skills">
-      <div class="skill">
-        <div class="skill-top"><span>🔥 Süper Şut (E)</span><span id="pctPower">0%</span></div>
-        <div class="meter"><div class="fill" id="barPower"></div></div>
-        <button id="btnPower" type="button">SÜPER ŞUT KUR</button>
-      </div>
-      <div class="skill">
-        <div class="skill-top"><span>❄️ Dondur (Q)</span><span id="pctFreeze">0%</span></div>
-        <div class="meter"><div class="fill" id="barFreeze"></div></div>
-        <button id="btnFreeze" type="button">RAKİBİ DONDUR</button>
-      </div>
-      <div class="skill">
-        <div class="skill-top"><span>📏 Uzayan Boy (R)</span><span id="pctGiant">0%</span></div>
-        <div class="meter"><div class="fill" id="barGiant"></div></div>
-        <button id="btnGiant" type="button">BOY UZAT</button>
-      </div>
-    </div>
+      <section class="stage">
+        <canvas id="c" width="960" height="520"></canvas>
+        <div id="goalBadge" class="goal-badge">⚽ GOL!</div>
+        <div id="toast" class="toast">HAZIR</div>
 
-    <div class="stage">
-      <canvas id="c" width="960" height="520"></canvas>
-      <div class="toast" id="toast">GOL!</div>
-      <div class="overlay" id="overlay">
-        <div class="glass panel">
-          <h2>MAÇ LOBİSİ <span>V3</span></h2>
-          <div class="mode-grid">
-            <button type="button" id="modeMatchBtn">⚡ Rastgele Eşleşme</button>
-            <button type="button" class="ghost" id="modeAiBtn">🤖 AI Mod</button>
-            <button type="button" class="ghost" id="modeInfoBtn">⌨️ Kontroller</button>
-          </div>
-          <div id="matchPanel" class="box-card">
-            <div class="row" style="justify-content:space-between;">
-              <strong id="queueText">Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.</strong>
-              <div class="row">
-                <button type="button" id="queueJoinBtn">Rakip Bul</button>
-                <button type="button" class="ghost" id="queueLeaveBtn" disabled>İptal</button>
+        <div id="overlay" class="overlay">
+          <div class="lobby-card">
+            <h2 style="margin:0;">Maç Lobisi</h2>
+            <div class="mode-tabs">
+              <button id="modeMatchBtn" type="button">Online Eşleşme</button>
+              <button id="modeAiBtn" type="button" class="ghost">AI Rakip</button>
+              <button id="modeInfoBtn" type="button" class="ghost">Kontroller</button>
+            </div>
+
+            <div id="matchPanel" class="panel-box">
+              <div id="queueText" class="status">Rakip aramak için Rakip Bul butonuna bas.</div>
+              <div class="row-actions">
+                <button id="queueJoinBtn" type="button">Rakip Bul</button>
+                <button id="queueLeaveBtn" type="button" class="ghost" disabled>İptal</button>
+                <button id="readyBtn" type="button" class="ghost" disabled>Hazırım</button>
+                <button id="leaveRoomBtn" type="button" class="ghost" disabled>Odadan Çık</button>
               </div>
             </div>
-            <div class="row">
-              <button type="button" class="ghost" id="readyBtn" disabled style="flex:1">Hazırım</button>
-              <button type="button" class="danger" id="leaveRoomBtn" disabled>Odadan Ayrıl</button>
+
+            <div id="aiPanel" class="panel-box hidden-panel">
+              <div class="row-actions">
+                <select id="diff">
+                  <option value="easy">Kolay AI</option>
+                  <option value="medium" selected>Orta AI</option>
+                  <option value="hard">Zor AI</option>
+                </select>
+                <select id="duration">
+                  <option value="45">45 Saniye</option>
+                  <option value="60" selected>60 Saniye</option>
+                  <option value="90">90 Saniye</option>
+                </select>
+                <button id="startAiBtn" type="button">AI Maçı Başlat</button>
+              </div>
             </div>
-          </div>
-          <div id="aiPanel" class="box-card hidden-panel">
-            <div class="row">
-              <select id="diff">
-                <option value="easy">AI: Kolay</option>
-                <option value="medium" selected>AI: Orta</option>
-                <option value="hard">AI: Zor</option>
-              </select>
-              <select id="duration">
-                <option value="45">45s</option>
-                <option value="60" selected>60s</option>
-                <option value="90">90s</option>
-              </select>
-              <button type="button" id="startAiBtn">AI Maçı Başlat</button>
+
+            <div id="infoPanel" class="panel-box hidden-panel">
+              <div class="status">
+                <strong>A / D</strong> veya <strong>← / →</strong>: Hareket • <strong>W / ↑</strong>: Zıpla • <strong>Space</strong>: Şut • <strong>E / Q / R</strong>: Yetenekler
+              </div>
             </div>
-          </div>
-          <div id="infoPanel" class="box-card hidden-panel">
-            <div class="status">A/D veya ←/→: Hareket • W/↑: Zıpla • Space: Şut • E: Süper Şut • Q: Dondur • R: Dev Boy</div>
-          </div>
-          <div class="rematch-box hidden-panel" id="rematchBox">
-            <div class="row" style="justify-content:space-between;">
-              <span id="rematchText">Maç bitti! Rövanş ister misin?</span>
-              <button type="button" class="mini" id="rematchBtn">Rövanş İste</button>
+
+            <div id="rematchBox" class="panel-box hidden-panel">
+              <strong id="rematchText">Maç Bitti</strong>
+              <div id="rematchSummary" class="status">Özet — 🧱 Direk: 0 • 🔥 Süper Şut: 0</div>
+              <div class="rematch-badges">
+                <span id="rematchP1" class="badge">P1: ⏳ Bekleniyor</span>
+                <span id="rematchP2" class="badge">P2: ⏳ Bekleniyor</span>
+              </div>
+              <button id="rematchBtn" type="button">Rövanş İste</button>
             </div>
-            <div class="status" id="rematchSummary">Özet — 🧱 Direk: 0 • 🔥 Süper Şut: 0</div>
-            <div class="rematch-badges">
-              <span class="rematch-badge" id="rematchP1">P1: ⏳ Bekleniyor</span>
-              <span class="rematch-badge" id="rematchP2">P2: ⏳ Bekleniyor</span>
-            </div>
+
+            <div id="statusText" class="status">Sunucu bağlantısı bekleniyor...</div>
           </div>
-          <div class="status" id="statusText">Online eşleşme veya AI mod seçerek başla.</div>
         </div>
-      </div>
-    </div>
+      </section>
 
-    <div class="glass touch-pad" id="touchPad" aria-label="Oyun Kontrolleri">
-      <div class="touch-group">
-        <button type="button" class="touch-btn" id="btnLeft">← Sol</button>
-        <button type="button" class="touch-btn" id="btnRight">→ Sağ</button>
-      </div>
-      <div class="touch-group">
-        <button type="button" class="touch-btn action" id="btnJump">↑ Zıpla</button>
-        <button type="button" class="touch-btn action" id="btnKick">⚽ Vur</button>
-      </div>
-    </div>
+      <section class="skills-row">
+        <button id="btnPower" type="button" class="skill-btn ghost">
+          <div class="skill-top"><span>🔥 Süper Şut (E)</span><span id="pctPower">0%</span></div>
+          <div class="bar-track"><div id="barPower" class="bar-fill"></div></div>
+        </button>
+        <button id="btnFreeze" type="button" class="skill-btn ghost">
+          <div class="skill-top"><span>❄️ Dondur (Q)</span><span id="pctFreeze">0%</span></div>
+          <div class="bar-track"><div id="barFreeze" class="bar-fill"></div></div>
+        </button>
+        <button id="btnGiant" type="button" class="skill-btn ghost">
+          <div class="skill-top"><span>📏 Dev Mod (R)</span><span id="pctGiant">0%</span></div>
+          <div class="bar-track"><div id="barGiant" class="bar-fill"></div></div>
+        </button>
+      </section>
 
-    <div class="glass chat-box">
-      <div class="chat-log" id="chatLog"><div class="chat-row">Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.</div></div>
-      <div class="chips" id="quickChips">
-        <button type="button" class="chip" data-msg="⚽ GOL!">⚽ GOL!</button>
-        <button type="button" class="chip" data-msg="🔥 Süper Şut!">🔥 Süper Şut!</button>
-        <button type="button" class="chip" data-msg="❄️ Buz!">❄️ Buz!</button>
-        <button type="button" class="chip" data-msg="🧱 Direk!">🧱 Direk!</button>
-        <button type="button" class="chip" data-msg="gg">gg</button>
-      </div>
-      <form class="row" id="chatForm">
-        <input id="chatInput" maxlength="140" placeholder="Oda sohbetine mesaj yaz..." autocomplete="off" />
-        <button type="submit" class="mini">Gönder</button>
-      </form>
-    </div>
-  </main>
-
-  <div class="modal-backdrop" id="profileModal" aria-hidden="true">
-    <div class="glass modal-card">
-      <div class="modal-head">
-        <h2>👤 Profil, Liderlik & V3 Admin</h2>
-        <button type="button" class="ghost mini" id="closeModalBtn">Kapat</button>
-      </div>
-      <div class="modal-tabs" id="modalTabs">
-        <button type="button" id="tabProfileBtn">👤 Profilim</button>
-        <button type="button" class="ghost" id="tabLbBtn">🏆 Liderlik (Top 10)</button>
-        <button type="button" class="ghost hidden-panel" id="tabAdminBtn">🛡️ Admin</button>
-      </div>
-
-      <div id="profilePanel" class="box-card">
-        <div id="authBox" class="row">
-          <input id="authUser" maxlength="16" placeholder="Kullanıcı adı" autocomplete="username" />
-          <input id="authPass" type="password" maxlength="40" placeholder="Şifre" autocomplete="current-password" />
-          <button type="button" id="registerBtn">Ücretsiz Kayıt Ol</button>
-          <button type="button" class="ghost" id="loginBtn">Giriş Yap</button>
+      <section class="controls-grid">
+        <div class="touch-group">
+          <button id="btnLeft" type="button" class="touch-btn ghost">◀</button>
+          <button id="btnRight" type="button" class="touch-btn ghost">▶</button>
         </div>
-        <div class="status" id="authStatus">Kayıt olan kullanıcılar birbiri ile eşleşir ve ücretsiz olarak oynayabilir.</div>
-        <div id="userCard" class="hidden-panel">
-          <div class="row" style="justify-content:space-between;">
-            <strong id="userTitle">—</strong>
-            <button type="button" class="danger mini" id="logoutBtn">Çıkış</button>
+        <div class="status" style="text-align:center;">
+          Direk: <strong id="statPost">0</strong> • Süper Şut: <strong id="statSuper">0</strong>
+        </div>
+        <div class="touch-group right">
+          <button id="btnJump" type="button" class="touch-btn ghost">▲ Zıpla</button>
+          <button id="btnKick" type="button" class="touch-btn">⚽ Şut</button>
+        </div>
+      </section>
+
+      <section class="bottom-grid">
+        <div class="panel-box">
+          <strong>Oda Sohbeti</strong>
+          <div id="chatLog" class="chat-log"></div>
+          <form id="chatForm" class="chat-form">
+            <input id="chatInput" type="text" maxlength="140" placeholder="Mesaj yaz..." autocomplete="off" />
+            <button type="submit">Gönder</button>
+          </form>
+          <div id="quickChips" class="chips">
+            <button type="button" class="chip ghost" data-msg="Harika gol!">Harika gol!</button>
+            <button type="button" class="chip ghost" data-msg="Hazır mısın?">Hazır mısın?</button>
+            <button type="button" class="chip ghost" data-msg="İyi maç!">İyi maç!</button>
           </div>
-          <div class="kpi-grid">
-            <div class="kpi"><strong id="kPlayed">0</strong><span>Maç</span></div>
-            <div class="kpi"><strong id="kWins">0</strong><span>Galibiyet</span></div>
-            <div class="kpi"><strong id="kPoints">0</strong><span>Puan</span></div>
-            <div class="kpi"><strong id="kGoals">0-0</strong><span>A/Y</span></div>
+        </div>
+
+        <div class="panel-box">
+          <div class="row-actions" style="justify-content:space-between; align-items:center;">
+            <strong>Skor Tablosu</strong>
+            <button id="lbRefreshBtn" type="button" class="ghost" style="padding:5px 10px;">Yenile</button>
           </div>
-          <table class="table">
-            <thead><tr><th>Rakip</th><th>Skor</th><th>Sonuç</th></tr></thead>
-            <tbody id="historyBody"><tr><td colspan="3" class="status">Henüz maç yok.</td></tr></tbody>
+          <div class="row-actions">
+            <input id="lbSearch" type="text" placeholder="Oyuncu ara..." style="flex:1;" />
+            <button id="lbClearBtn" type="button" class="ghost">Temizle</button>
+          </div>
+          <div class="row-actions">
+            <span id="lbTotalBadge" class="badge">Kayıtlı: 0</span>
+            <span id="lbMyRankBadge" class="badge">Sıran: —</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th>#</th><th>Oyuncu</th><th>Puan</th><th>G/B/M</th><th>AV</th></tr>
+            </thead>
+            <tbody id="lbBody">
+              <tr><td colspan="5" class="status">Henüz oyuncu yok.</td></tr>
+            </tbody>
           </table>
         </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="profileModal" class="modal" aria-hidden="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <strong id="userTitle">Misafir Oyuncu</strong>
+        <button id="closeModalBtn" type="button" class="ghost">✕</button>
+      </div>
+      <div id="modalTabs" class="modal-tabs">
+        <button id="tabProfileBtn" type="button">Profil</button>
+        <button id="tabLbBtn" type="button" class="ghost">Sıralama</button>
+        <button id="tabAdminBtn" type="button" class="ghost hidden-panel">Admin</button>
       </div>
 
-      <div id="lbPanel" class="box-card hidden-panel">
-        <div class="row" style="justify-content:space-between;">
-          <div class="row">
-            <strong>Liderlik</strong>
-            <span class="stat-badge" id="lbTotalBadge">Kayıtlı: 0</span>
-            <span class="stat-badge" id="lbMyRankBadge">Sıran: —</span>
-          </div>
-          <button type="button" class="ghost mini" id="lbRefreshBtn">Yenile</button>
+      <div id="profilePanel" class="panel-box">
+        <div class="kpi-grid">
+          <div class="kpi"><span class="status">Maç</span><strong id="kPlayed">0</strong></div>
+          <div class="kpi"><span class="status">Galibiyet</span><strong id="kWins">0</strong></div>
+          <div class="kpi"><span class="status">Puan</span><strong id="kPoints">0</strong></div>
+          <div class="kpi"><span class="status">Gol</span><strong id="kGoals">0-0</strong></div>
         </div>
-        <div class="row">
-          <input id="lbSearch" maxlength="24" placeholder="Tüm kayıtlı oyuncularda ara..." autocomplete="off" />
-          <button type="button" class="ghost mini" id="lbClearBtn">Temizle</button>
-        </div>
-        <table class="table">
-          <thead><tr><th>#</th><th>Oyuncu</th><th>Puan</th><th>G/B/M</th><th>AV</th></tr></thead>
-          <tbody id="lbBody"><tr><td colspan="5" class="status">Yükleniyor...</td></tr></tbody>
+        <table>
+          <thead>
+            <tr><th>Rakip</th><th>Skor</th><th>Sonuç</th></tr>
+          </thead>
+          <tbody id="historyBody">
+            <tr><td colspan="3" class="status">Henüz maç yok.</td></tr>
+          </tbody>
         </table>
       </div>
 
-      <div id="adminPanel" class="box-card hidden-panel">
+      <div id="lbPanel" class="panel-box hidden-panel">
+        <div class="status">Canlı sıralama yukarıdaki tabloyla senkronize çalışır.</div>
+      </div>
+
+      <div id="adminPanel" class="panel-box hidden-panel">
         <div class="kpi-grid">
-          <div class="kpi"><strong id="admLive">0</strong><span>Canlı / Anlık</span></div>
-          <div class="kpi"><strong id="admSessions">0</strong><span>Aktif Oturum</span></div>
-          <div class="kpi"><strong id="admRooms">0</strong><span>Aktif Oda</span></div>
-          <div class="kpi"><strong id="admUsers">0</strong><span>Kayıtlı Üye</span></div>
-          <div class="kpi"><strong id="admBanned">0</strong><span>Banlı Hesap</span></div>
+          <div class="kpi"><span class="status">Canlı</span><strong id="admLive">0</strong></div>
+          <div class="kpi"><span class="status">Oturum</span><strong id="admSessions">0</strong></div>
+          <div class="kpi"><span class="status">Odalar</span><strong id="admRooms">0</strong></div>
+          <div class="kpi"><span class="status">Kayıtlı</span><strong id="admUsers">0</strong></div>
         </div>
-        <div class="status" id="admStatus">V3 Admin paneli hazır.</div>
+        <div class="status">Engelli: <strong id="admBanned">0</strong></div>
       </div>
     </div>
   </div>
