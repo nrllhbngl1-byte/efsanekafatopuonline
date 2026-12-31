@@ -10,7 +10,7 @@
   <style>
     :root {
       --bg: #090d16;
-      --panel: rgba(15, 23, 42, 0.86);
+      --panel: rgba(15, 23, 42, 0.88);
       --border: rgba(255, 255, 255, 0.14);
       --red: #dc2626;
       --text: #f8fafc;
@@ -65,9 +65,9 @@
     .badge-pop.show, .toast.show { opacity: 1; }
     .overlay {
       position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-      padding: 16px; background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(6px);
+      padding: 16px; background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(6px); z-index: 10;
     }
-    .overlay.hidden { display: none; }
+    .overlay.hidden { display: none; pointer-events: none; }
     .lobby { width: min(540px, 100%); background: rgba(15, 23, 42, 0.96); border: 1px solid var(--border); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
     .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .panel { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -79,7 +79,7 @@
     .fill { height: 100%; width: 0; background: linear-gradient(90deg, #f97316, #fde047); }
     .skill-btn.ready { outline: 2px solid #4ade80; }
     .controls { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
-    .touch { min-width: 68px; padding: 13px; font-size: 1rem; user-select: none; }
+    .touch { min-width: 68px; padding: 13px; font-size: 1rem; user-select: none; touch-action: none; }
     .touch.pressed { transform: scale(0.95); }
     .grid-2 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 12px; }
     .chat-log { height: 135px; overflow-y: auto; padding: 10px; border-radius: 12px; background: rgba(2, 6, 23, 0.65); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; font-size: 0.84rem; }
@@ -116,7 +116,10 @@
 
       <div id="overlay" class="overlay">
         <div class="lobby">
-          <h2 style="margin:0;">Maç Lobisi</h2>
+          <div class="row" style="justify-content:space-between;">
+            <h2 style="margin:0;">Maç Lobisi</h2>
+            <button id="closeLobbyBtn" type="button" class="ghost" style="padding:6px 11px;">Saha</button>
+          </div>
           <div class="tabs">
             <button id="tabOnlineBtn" type="button">Online</button>
             <button id="tabAiBtn" type="button" class="ghost">AI Rakip</button>
@@ -231,6 +234,445 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/javascript.js"></script>
+  <script>
+    (() => {
+      const W = 960, H = 520, GROUND = 446, GOAL_W = 84, GOAL_H = 156, GOAL_TOP = GROUND - GOAL_H;
+      const BALL_R = 17, PLAYER_R = 28, POST_R = 8, FIXED_DT = 1 / 60;
+      const NAME_KEY = 'kt_online_name';
+
+      const canvas = document.getElementById('c');
+      const ctx = canvas?.getContext('2d');
+      const overlay = document.getElementById('overlay');
+      const toast = document.getElementById('toast');
+
+      const socket = typeof window.io === 'function'
+        ? window.io({ path: '/socket.io/', transports: ['websocket', 'polling'], reconnection: true })
+        : null;
+
+      const keys = { left: false, right: false, jump: false, kick: false };
+      const stats = { post: 0, superShot: 0 };
+
+      let playerName = loadName();
+      let mode = 'online', roomCode = null, mySide = 'p1', isReady = false;
+      let running = false, goalPauseUntil = 0, lastSyncAt = 0, acc = 0, lastTs = performance.now(), trail = [];
+
+      function loadName() {
+        try {
+          const saved = localStorage.getItem(NAME_KEY);
+          if (saved && saved.trim()) return saved.trim().slice(0, 16);
+          const created = `Oyuncu_${Math.floor(1000 + Math.random() * 9000)}`;
+          localStorage.setItem(NAME_KEY, created);
+          return created;
+        } catch (_) {
+          return 'Oyuncu';
+        }
+      }
+
+      function makePlayer(side) {
+        const left = side === 'p1';
+        return {
+          side, x: left ? 250 : W - 250, y: GROUND, vx: 0, vy: 0, facing: left ? 1 : -1,
+          scaleY: 1, kickAnim: 0, bars: { power: 0, freeze: 0, giant: 0 },
+          armedPower: false, frozenUntil: 0, giantUntil: 0
+        };
+      }
+
+      const state = {
+        timeLeft: 60, score: [0, 0], simTime: 0, diff: 'medium',
+        ball: { x: W / 2, y: GROUND - 170, vx: 0, vy: 0, spin: 0, fire: false },
+        p1: makePlayer('p1'), p2: makePlayer('p2')
+      };
+
+      const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+      const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+
+      function showToast(text) {
+        if (!toast) return;
+        toast.textContent = text;
+        toast.classList.add('show');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => toast.classList.remove('show'), 1200);
+      }
+
+      function resetPositions() {
+        state.p1 = { ...state.p1, x: 250, y: GROUND, vx: 0, vy: 0, facing: 1, armedPower: false };
+        state.p2 = { ...state.p2, x: W - 250, y: GROUND, vx: 0, vy: 0, facing: -1, armedPower: false };
+        state.ball = { x: W / 2, y: GROUND - 170, vx: 0, vy: 0, spin: 0, fire: false };
+        trail = [];
+      }
+
+      function startAiMatch() {
+        if (roomCode && socket?.connected) socket.emit('leave_room');
+        roomCode = null; mode = 'ai'; mySide = 'p1';
+        state.diff = document.getElementById('diff')?.value || 'medium';
+        state.timeLeft = Number(document.getElementById('duration')?.value) || 60;
+        state.score = [0, 0]; state.p1 = makePlayer('p1'); state.p2 = makePlayer('p2');
+        stats.post = 0; stats.superShot = 0; setText('statPost', 0); setText('statSuper', 0);
+        resetPositions(); running = true;
+        setText('p1Name', playerName); setText('p2Name', 'AI Rakip');
+        document.getElementById('rematchBox')?.classList.add('hidden-panel');
+        overlay?.classList.add('hidden');
+        showToast('BAŞLA!');
+      }
+
+      function useSkill(name) {
+        if (!running) return;
+        const mine = state[mySide] || state.p1;
+        const opp = mySide === 'p1' ? state.p2 : state.p1;
+        if (name === 'power' && mine.bars.power >= 100) { mine.bars.power = 0; mine.armedPower = true; showToast('🔥 SÜPER ŞUT'); }
+        else if (name === 'freeze' && mine.bars.freeze >= 100) { mine.bars.freeze = 0; opp.frozenUntil = state.simTime + 3.2; showToast('❄️ DONDURULDU'); }
+        else if (name === 'giant' && mine.bars.giant >= 100) { mine.bars.giant = 0; mine.giantUntil = state.simTime + 6.0; showToast('📏 DEV MOD'); }
+      }
+
+      function aiControl(p2, ball, now) {
+        if (now < p2.frozenUntil) return { move: 0, jump: false, kick: false, speed: 300 };
+        const cfg = { easy: 235, medium: 315, hard: 385 }[state.diff] || 315;
+        const targetX = ball.x > W * 0.52 ? ball.x + 16 : W - 135;
+        const move = p2.x < targetX - 12 ? 1 : p2.x > targetX + 12 ? -1 : 0;
+        const dist = Math.hypot(ball.x - p2.x, ball.y - (p2.y - 46));
+        const kick = dist < 74;
+        if (p2.bars.power >= 100 && kick) { p2.bars.power = 0; p2.armedPower = true; }
+        return { move, jump: dist < 118 && ball.y < GROUND - 55 && p2.y >= GROUND - 1, kick, speed: cfg };
+      }
+
+      function stepPlayer(p, ctrl, now) {
+        const giant = now < p.giantUntil;
+        p.scaleY += ((giant ? 1.5 : 1) - p.scaleY) * 0.22;
+        p.bars.power = Math.min(100, p.bars.power + FIXED_DT * 10);
+        p.bars.freeze = Math.min(100, p.bars.freeze + FIXED_DT * 7.2);
+        p.bars.giant = Math.min(100, p.bars.giant + FIXED_DT * 8);
+        p.kickAnim = Math.max(0, p.kickAnim - FIXED_DT * 5.2);
+        if (now >= goalPauseUntil && now >= p.frozenUntil) {
+          p.vx = ctrl.move * (ctrl.speed || 355);
+          if (ctrl.move !== 0) p.facing = ctrl.move;
+          if (ctrl.jump && p.y >= GROUND - 0.5) p.vy = -615;
+          if (ctrl.kick) p.kickAnim = Math.max(p.kickAnim, 0.85);
+        } else p.vx *= 0.8;
+        p.vy += 1480 * FIXED_DT;
+        p.x = Math.max(PLAYER_R + 10, Math.min(W - PLAYER_R - 10, p.x + p.vx * FIXED_DT));
+        p.y += p.vy * FIXED_DT;
+        if (p.y > GROUND) { p.y = GROUND; p.vy = 0; }
+      }
+
+      function collideBall(p, kicking) {
+        const b = state.ball, headY = p.y - PLAYER_R * (0.95 + (p.scaleY - 1) * 0.65);
+        const dx = b.x - p.x, dy = b.y - headY, dist = Math.hypot(dx, dy), minD = BALL_R + PLAYER_R + (p.scaleY - 1) * 12;
+        if (dist >= minD || dist < 0.001) return;
+        const nx = dx / dist, ny = dy / dist;
+        b.x = p.x + nx * minD; b.y = headY + ny * minD;
+        const superHit = p.armedPower && kicking;
+        const mult = superHit ? 1.9 : kicking ? 1.45 : 1.05;
+        const speed = Math.max(420, Math.hypot(p.vx, p.vy) * 1.15 + (kicking ? 320 : 120));
+        b.vx = nx * speed * mult + p.vx * 0.3;
+        b.vy = Math.min(-210, ny * speed * mult * 0.92 + p.vy * 0.25);
+        b.fire = superHit;
+        if (superHit) { p.armedPower = false; stats.superShot += 1; setText('statSuper', stats.superShot); showToast('🔥 SÜPER ŞUT!'); }
+      }
+
+      function stepPhysics() {
+        state.simTime += FIXED_DT;
+        const now = state.simTime;
+        const isOnline = mode === 'online' && Boolean(roomCode);
+
+        if (mode === 'ai' && running) {
+          state.timeLeft = Math.max(0, state.timeLeft - FIXED_DT);
+          if (state.timeLeft <= 0) {
+            running = false;
+            setText('rematchText', `Maç Bitti (${state.score[0]}-${state.score[1]})`);
+            document.getElementById('rematchBox')?.classList.remove('hidden-panel');
+            overlay?.classList.remove('hidden');
+          }
+        }
+
+        const localCtrl = { move: (keys.right ? 1 : 0) - (keys.left ? 1 : 0), jump: keys.jump, kick: keys.kick, speed: 355 };
+        const p1Ctrl = isOnline ? (mySide === 'p1' ? localCtrl : { move: 0, jump: false, kick: false }) : localCtrl;
+        const p2Ctrl = isOnline ? (mySide === 'p2' ? localCtrl : { move: 0, jump: false, kick: false }) : aiControl(state.p2, state.ball, now);
+
+        stepPlayer(state.p1, p1Ctrl, now);
+        stepPlayer(state.p2, p2Ctrl, now);
+
+        if (isOnline && socket?.connected && running && performance.now() - lastSyncAt > 65) {
+          lastSyncAt = performance.now();
+          const mine = state[mySide];
+          socket.emit('player_sync', {
+            side: mySide, x: mine.x, y: mine.y, vx: mine.vx, vy: mine.vy,
+            facing: mine.facing, scaleY: mine.scaleY, kickAnim: mine.kickAnim, armedPower: mine.armedPower,
+            ball: mySide === 'p1' ? state.ball : undefined
+          });
+        }
+
+        if (now < goalPauseUntil || (isOnline && mySide === 'p2')) return;
+
+        const b = state.ball;
+        b.vy += 980 * FIXED_DT; b.vx *= 0.994; b.x += b.vx * FIXED_DT; b.y += b.vy * FIXED_DT; b.spin += b.vx * FIXED_DT * 0.04;
+        if (b.y - BALL_R < 10) { b.y = 10 + BALL_R; b.vy = Math.abs(b.vy) * 0.78; }
+        if (b.y + BALL_R > GROUND) { b.y = GROUND - BALL_R; b.vy = -Math.abs(b.vy) * 0.72; b.vx *= 0.88; }
+        if (b.x - BALL_R < 8) { b.x = 8 + BALL_R; b.vx = Math.abs(b.vx) * 0.6; }
+        if (b.x + BALL_R > W - 8) { b.x = W - 8 - BALL_R; b.vx = -Math.abs(b.vx) * 0.6; }
+
+        let postHit = false;
+        for (const post of [{ x: GOAL_W, y: GOAL_TOP }, { x: W - GOAL_W, y: GOAL_TOP }]) {
+          const dx = b.x - post.x, dy = b.y - post.y, dist = Math.hypot(dx, dy), minD = BALL_R + POST_R;
+          if (dist < minD && dist > 0.001) {
+            const nx = dx / dist, ny = dy / dist;
+            b.x = post.x + nx * (minD + 2); b.y = post.y + ny * (minD + 2);
+            const dot = b.vx * nx + b.vy * ny;
+            if (dot < 0) { b.vx = (b.vx - 2 * dot * nx) * 0.86; b.vy = (b.vy - 2 * dot * ny) * 0.86; b.fire = false; postHit = true; stats.post += 1; setText('statPost', stats.post); }
+          }
+        }
+
+        collideBall(state.p1, keys.kick || state.p1.kickAnim > 0.15);
+        collideBall(state.p2, p2Ctrl.kick || state.p2.kickAnim > 0.15);
+
+        const leftGoal = b.x + BALL_R < GOAL_W - POST_R;
+        const rightGoal = b.x - BALL_R > W - GOAL_W + POST_R;
+        if (!postHit && running && b.y > GOAL_TOP + BALL_R * 0.75 && (leftGoal || rightGoal)) {
+          const scorer = leftGoal ? 'p2' : 'p1';
+          goalPauseUntil = now + 1.5;
+          if (isOnline) {
+            if (mySide === 'p1' && socket?.connected) socket.emit('report_goal', { scorer });
+          } else {
+            state.score[scorer === 'p1' ? 0 : 1] += 1;
+            showToast(scorer === 'p1' ? 'GOL! ⚽' : 'RAKİP GOLÜ');
+          }
+          setTimeout(resetPositions, 1450);
+        }
+        trail.push({ x: b.x, y: b.y, fire: b.fire });
+        if (trail.length > 16) trail.shift();
+      }
+
+      function drawPlayer(p, color) {
+        if (!ctx) return;
+        const headY = p.y - PLAYER_R * (0.95 + (p.scaleY - 1) * 0.65);
+        ctx.save(); ctx.translate(p.x, headY); ctx.scale(p.facing, p.scaleY);
+        ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0, 0, PLAYER_R, 0, Math.PI * 2); ctx.fill();
+        ctx.lineWidth = 3; ctx.strokeStyle = p.armedPower ? '#fb923c' : '#fff'; ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(10, -4, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(11.5, -4, 2.3, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+
+      function draw() {
+        if (!ctx) return;
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, W, GROUND);
+        ctx.fillStyle = '#15803d'; ctx.fillRect(0, GROUND, W, H - GROUND);
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, GROUND); ctx.lineTo(W, GROUND); ctx.stroke();
+        ctx.lineWidth = 6; ctx.beginPath();
+        ctx.moveTo(GOAL_W, GROUND); ctx.lineTo(GOAL_W, GOAL_TOP); ctx.lineTo(8, GOAL_TOP);
+        ctx.moveTo(W - GOAL_W, GROUND); ctx.lineTo(W - GOAL_W, GOAL_TOP); ctx.lineTo(W - 8, GOAL_TOP); ctx.stroke();
+        for (let i = 0; i < trail.length; i += 1) {
+          const t = trail[i];
+          ctx.fillStyle = t.fire ? `rgba(251,146,60,${(i + 1) / 42})` : `rgba(255,255,255,${(i + 1) / 60})`;
+          ctx.beginPath(); ctx.arc(t.x, t.y, BALL_R * 0.65, 0, Math.PI * 2); ctx.fill();
+        }
+        drawPlayer(state.p1, '#dc2626'); drawPlayer(state.p2, '#0284c7');
+        const b = state.ball;
+        ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.spin);
+        ctx.fillStyle = b.fire ? '#fb923c' : '#fff'; ctx.beginPath(); ctx.arc(0, 0, BALL_R, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+      }
+
+      function syncHud() {
+        setText('s1', state.score[0]); setText('s2', state.score[1]); setText('clock', `${Math.ceil(state.timeLeft)}s`);
+        const mine = state[mySide] || state.p1;
+        for (const [k, bId, pId, btnId] of [
+          ['power', 'barPower', 'pctPower', 'btnPower'],
+          ['freeze', 'barFreeze', 'pctFreeze', 'btnFreeze'],
+          ['giant', 'barGiant', 'pctGiant', 'btnGiant']
+        ]) {
+          const pct = Math.floor(mine.bars[k] || 0);
+          const bar = document.getElementById(bId); if (bar) bar.style.width = `${pct}%`;
+          setText(pId, `${pct}%`);
+          document.getElementById(btnId)?.classList.toggle('ready', pct >= 100);
+        }
+      }
+
+      function loop(ts) {
+        acc += Math.min((ts - lastTs) / 1000, 0.05); lastTs = ts;
+        while (acc >= FIXED_DT) { stepPhysics(); acc -= FIXED_DT; }
+        draw(); syncHud(); requestAnimationFrame(loop);
+      }
+
+      function appendChat({ name, side, text }) {
+        const log = document.getElementById('chatLog'); if (!log) return;
+        const div = document.createElement('div');
+        div.className = 'chat-row';
+        div.innerHTML = `<strong class="${side === 'p2' ? 'p2' : 'p1'}">${esc(name)}:</strong> ${esc(text)}`;
+        log.appendChild(div); log.scrollTop = log.scrollHeight;
+      }
+
+      function renderLeaderboard({ rows = [] } = {}) {
+        const body = document.getElementById('lbBody'); if (!body) return;
+        body.innerHTML = rows.length
+          ? rows.map((r) => `<tr><td>#${r.rank}</td><td>${esc(r.username)}</td><td><strong>${r.points}</strong></td><td>${r.wins}/${r.draws}/${r.losses}</td></tr>`).join('')
+          : '<tr><td colspan="4" class="muted">Henüz veri yok.</td></tr>';
+      }
+
+      function setTab(next) {
+        mode = next === 'ai' ? 'ai' : 'online';
+        document.getElementById('tabOnlineBtn')?.classList.toggle('ghost', mode !== 'online');
+        document.getElementById('tabAiBtn')?.classList.toggle('ghost', mode !== 'ai');
+        document.getElementById('tabHelpBtn')?.classList.toggle('ghost', next !== 'help');
+        document.getElementById('onlinePanel')?.classList.toggle('hidden-panel', next === 'help' || mode === 'ai');
+        document.getElementById('aiPanel')?.classList.toggle('hidden-panel', mode !== 'ai');
+        document.getElementById('helpPanel')?.classList.toggle('hidden-panel', next !== 'help');
+      }
+
+      document.getElementById('tabOnlineBtn')?.addEventListener('click', () => setTab('online'));
+      document.getElementById('tabAiBtn')?.addEventListener('click', () => setTab('ai'));
+      document.getElementById('tabHelpBtn')?.addEventListener('click', () => setTab('help'));
+      document.getElementById('openLobbyBtn')?.addEventListener('click', () => overlay?.classList.remove('hidden'));
+      document.getElementById('closeLobbyBtn')?.addEventListener('click', () => overlay?.classList.add('hidden'));
+      document.getElementById('startAiBtn')?.addEventListener('click', startAiMatch);
+
+      const nickModal = document.getElementById('nickModal');
+      document.getElementById('openNickBtn')?.addEventListener('click', () => {
+        const inp = document.getElementById('nickInput');
+        if (inp) inp.value = playerName;
+        nickModal?.classList.add('show');
+      });
+      document.getElementById('closeNickBtn')?.addEventListener('click', () => nickModal?.classList.remove('show'));
+      document.getElementById('nickForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const clean = String(document.getElementById('nickInput')?.value || '').trim().slice(0, 16);
+        if (!clean) return;
+        playerName = clean;
+        try { localStorage.setItem(NAME_KEY, clean); } catch (_) {}
+        setText('p1Name', playerName);
+        const nickBtn = document.getElementById('openNickBtn');
+        if (nickBtn) nickBtn.textContent = `👤 ${playerName}`;
+        socket?.emit('guest_join', { username: playerName });
+        nickModal?.classList.remove('show');
+      });
+
+      document.getElementById('queueJoinBtn')?.addEventListener('click', () => {
+        if (!socket?.connected) return setText('queueText', 'Sunucu bağlantısı bekleniyor; AI Rakip kullanabilirsin.');
+        socket.emit('guest_join', { username: playerName });
+        socket.emit('queue_join');
+      });
+      document.getElementById('queueLeaveBtn')?.addEventListener('click', () => socket?.emit('queue_leave'));
+      document.getElementById('readyBtn')?.addEventListener('click', () => {
+        isReady = !isReady;
+        const rBtn = document.getElementById('readyBtn');
+        if (rBtn) { rBtn.textContent = isReady ? 'İptal' : 'Hazırım'; rBtn.classList.toggle('ready', isReady); }
+        socket?.emit('set_ready', isReady);
+      });
+      document.getElementById('leaveRoomBtn')?.addEventListener('click', () => socket?.emit('leave_room'));
+      document.getElementById('rematchBtn')?.addEventListener('click', () => mode === 'ai' ? startAiMatch() : socket?.emit('request_rematch'));
+      document.getElementById('lbRefreshBtn')?.addEventListener('click', () => socket?.emit('get_leaderboard'));
+
+      document.getElementById('chatForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const inp = document.getElementById('chatInput');
+        const txt = inp?.value.trim(); if (!txt) return;
+        inp.value = '';
+        if (roomCode && socket?.connected) socket.emit('chat_message', txt);
+        else appendChat({ name: playerName, side: mySide, text: txt });
+      });
+
+      document.getElementById('btnPower')?.addEventListener('click', () => useSkill('power'));
+      document.getElementById('btnFreeze')?.addEventListener('click', () => useSkill('freeze'));
+      document.getElementById('btnGiant')?.addEventListener('click', () => useSkill('giant'));
+
+      function bindTouch(id, key) {
+        const btn = document.getElementById(id); if (!btn) return;
+        const down = (e) => { e.preventDefault(); btn.setPointerCapture?.(e.pointerId); keys[key] = true; btn.classList.add('pressed'); };
+        const up = (e) => { e.preventDefault(); keys[key] = false; btn.classList.remove('pressed'); };
+        btn.addEventListener('pointerdown', down); btn.addEventListener('pointerup', up);
+        btn.addEventListener('pointercancel', up); btn.addEventListener('lostpointercapture', up);
+      }
+      bindTouch('btnLeft', 'left'); bindTouch('btnRight', 'right'); bindTouch('btnJump', 'jump'); bindTouch('btnKick', 'kick');
+
+      if (socket) {
+        socket.on('connect', () => { socket.emit('guest_join', { username: playerName }); socket.emit('get_leaderboard'); setText('statusText', 'Online sunucu bağlı.'); });
+        socket.on('disconnect', () => setText('statusText', 'Bağlantı koptu, yeniden bağlanıyor...'));
+        socket.on('connect_error', () => setText('statusText', 'Sunucuya bağlanılamadı; AI modu kullanılabilir.'));
+        socket.on('leaderboard_data', renderLeaderboard);
+        socket.on('queue_status', (st = {}) => {
+          const jBtn = document.getElementById('queueJoinBtn');
+          const lBtn = document.getElementById('queueLeaveBtn');
+          if (jBtn) jBtn.disabled = Boolean(st.queued);
+          if (lBtn) lBtn.disabled = !st.queued;
+          setText('queueText', st.matched ? `Eşleşildi: ${st.opponent} (${st.code})` : st.queued ? `Rakip aranıyor... (${st.position}/${st.queueSize})` : (st.message || 'Hazır.'));
+        });
+        socket.on('room_joined', ({ code, side, opponent, chatHistory = [] }) => {
+          roomCode = code; mySide = side; isReady = false; setTab('online');
+          const rBtn = document.getElementById('readyBtn');
+          const lBtn = document.getElementById('leaveRoomBtn');
+          if (rBtn) { rBtn.disabled = false; rBtn.textContent = 'Hazırım'; rBtn.classList.remove('ready'); }
+          if (lBtn) lBtn.disabled = false;
+          setText('p1Name', side === 'p1' ? playerName : opponent); setText('p2Name', side === 'p2' ? playerName : opponent);
+          const log = document.getElementById('chatLog'); if (log) log.innerHTML = '';
+          chatHistory.forEach(appendChat);
+          setText('statusText', `Oda ${code} hazır.`);
+        });
+        socket.on('room_state', (st = {}) => {
+          state.score = st.score || [0, 0]; state.timeLeft = st.timeLeft ?? 60;
+          const p1 = st.players?.find((p) => p.side === 'p1'), p2 = st.players?.find((p) => p.side === 'p2');
+          if (p1) setText('p1Name', p1.name); if (p2) setText('p2Name', p2.name);
+        });
+        socket.on('timer_sync', ({ timeLeft, score }) => { if (typeof timeLeft === 'number') state.timeLeft = timeLeft; if (Array.isArray(score)) state.score = score; });
+        socket.on('match_start', () => { running = true; resetPositions(); document.getElementById('rematchBox')?.classList.add('hidden-panel'); overlay?.classList.add('hidden'); showToast('BAŞLA!'); });
+        socket.on('player_sync', (p) => {
+          if (!p || p.side === mySide) return;
+          const t = p.side === 'p2' ? state.p2 : state.p1;
+          Object.assign(t, { x: p.x, y: p.y, vx: p.vx, vy: p.vy, facing: p.facing, scaleY: p.scaleY, kickAnim: p.kickAnim, armedPower: p.armedPower });
+          if (p.ball && mySide === 'p2') state.ball = p.ball;
+        });
+        socket.on('goal_sync', ({ score, scorer }) => {
+          if (Array.isArray(score)) state.score = score;
+          goalPauseUntil = state.simTime + 1.5;
+          const badge = document.getElementById('goalBadge');
+          if (badge) { badge.textContent = '⚽ GOL!'; badge.classList.add('show'); setTimeout(() => badge.classList.remove('show'), 1600); }
+          showToast(scorer === mySide ? 'GOL! ⚽' : 'RAKİP GOLÜ');
+          setTimeout(resetPositions, 1450);
+        });
+        socket.on('rematch_state', ({ ready = {} }) => {
+          setText('rematchP1', `P1: ${ready.p1 ? '✅' : '⏳'}`);
+          setText('rematchP2', `P2: ${ready.p2 ? '✅' : '⏳'}`);
+        });
+        socket.on('chat_message', appendChat);
+        socket.on('opponent_left', () => { running = false; overlay?.classList.remove('hidden'); appendChat({ name: 'Sistem', side: 'p2', text: 'Rakip ayrıldı.' }); });
+        socket.on('room_left', () => {
+          roomCode = null; isReady = false; running = false;
+          const rBtn = document.getElementById('readyBtn');
+          const lBtn = document.getElementById('leaveRoomBtn');
+          if (rBtn) { rBtn.disabled = true; rBtn.textContent = 'Hazırım'; rBtn.classList.remove('ready'); }
+          if (lBtn) lBtn.disabled = true;
+        });
+        socket.on('match_over', ({ score }) => {
+          running = false; isReady = false;
+          if (Array.isArray(score)) state.score = score;
+          setText('rematchText', `Maç Bitti (${state.score[0]}-${state.score[1]})`);
+          document.getElementById('rematchBox')?.classList.remove('hidden-panel');
+          overlay?.classList.remove('hidden');
+        });
+      }
+
+      window.addEventListener('keydown', (e) => {
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'SELECT') return;
+        const k = e.key.toLowerCase();
+        if (k === 'a' || e.key === 'ArrowLeft') keys.left = true;
+        if (k === 'd' || e.key === 'ArrowRight') keys.right = true;
+        if (k === 'w' || e.key === 'ArrowUp') keys.jump = true;
+        if (e.code === 'Space') { e.preventDefault(); keys.kick = true; }
+        if (k === 'e') useSkill('power'); if (k === 'q') useSkill('freeze'); if (k === 'r') useSkill('giant');
+      });
+      window.addEventListener('keyup', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'a' || e.key === 'ArrowLeft') keys.left = false;
+        if (k === 'd' || e.key === 'ArrowRight') keys.right = false;
+        if (k === 'w' || e.key === 'ArrowUp') keys.jump = false;
+        if (e.code === 'Space') keys.kick = false;
+      });
+
+      setText('p1Name', playerName);
+      const nickBtn = document.getElementById('openNickBtn');
+      if (nickBtn) nickBtn.textContent = `👤 ${playerName}`;
+      requestAnimationFrame(loop);
+    })();
+  </script>
 </body>
 </html>
